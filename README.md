@@ -17,28 +17,36 @@ the long form.
 
 ## Running it
 
-Two stages, in order. No arguments, and not by oversight: **every setting is in
+Three stages, in order. No arguments, and not by oversight: **every setting is in
 `src/params_schema.py`**, so a switch that only exists on a command line is a
 switch the person running this never sees.
 
 ```bash
 ./.venv/bin/python 00_parameters.py
 ./.venv/bin/python 01_composition.py
+./.venv/bin/python 02_verify_statistics.py
 ```
 
 `00_parameters.py` validates the settings and regenerates `params.xlsx` and
 `documentation/PARAMETER_REFERENCE.md` from them. Both are OUTPUTS -- editing
 either changes nothing, because nothing reads them.
 
-`01_composition.py` is the one stage: read the sources, audit them, verify the
-stator reading, correct what is established, audit again, write the dataset and
-the figures. Auditing and correcting are one argument, not two tasks.
+`01_composition.py` is the production stage: read the sources, audit them,
+verify the stator reading, correct what is established, audit again, run the
+200,000-draw Monte Carlo regression and magnet-element layer, and write the
+datasets, draws, and figures.
+
+`02_verify_statistics.py` runs independent verification & validation: physical
+conservation invariants, primitive sampler PIT/Anderson-Darling/Cramer-von
+Mises/Wasserstein-1 checks, multi-stream `PCG64DXSM` PRNG independence, MCSE
+and split-half convergence, copula tail-dependence stress tests, and 6-metric
+Global Sensitivity Analysis.
 
 ### What it writes, into `data/`
 
 `data/` has three folders and each says what is in it: **`raw/`** what this code
 opens, **`composition/`** what it produces for its own use, **`consolidated/`**
-the two files another repository reads. Nothing else lives under `data/` -- if a
+the interface another repository reads. Nothing else lives under `data/` -- if a
 file there is written by no stage in this repository, that is a bug, not an
 archive.
 
@@ -47,20 +55,26 @@ model and holds nothing else:
 
 | file | |
 |---|---|
-| `TractionMotor_for_stockandflow.xlsx` | what `04_03_tractionmotors.py` reads, 13 299 rows, house schema |
-| `TractionMotor_for_stockandflow.csv` | the same, for anything reading text |
-| `draws/` | the 200 000 simulations: 31 `float32` `(200000, 12)` arrays, the torque grid, the year/voltage scale table and a manifest. A `.csv` of three percentiles is not a distribution -- see `HANDOVER.md`. |
+| `TractionMotor_for_stockandflow.xlsx` | what `04_03_tractionmotors.py` reads: **62,403 rows** on `Consolidated data` (61 annual years 2010-2070), **132 rows** on `Magnet elements`, plus `corrections` and `findings` |
+| `TractionMotor_for_stockandflow.csv` | the same `Consolidated data` table, as CSV |
+| `draws/` | the 200,000 simulations: **31** `float32` `(200000, 12)` mass draw arrays, **12** magnet-element chemistry arrays (4 magnet-bearing types x SH/UH/EH grades), `torque_grid.txt`, `draw_scales.csv`, and `draws_manifest.csv` |
 
 Into `data/composition/`, for this project's own use:
 
 | file | |
 |---|---|
-| `TractionMotor_composition_by_torque.csv` | **the deliverable.** 14 508 rows, no segment dimension |
-| `TractionMotor_composition_trajectory.csv` | by segment, 13 338 rows |
+| `TractionMotor_composition_by_torque.csv` | **the material deliverable.** 68,076 rows, no segment dimension |
+| `TractionMotor_composition_trajectory.csv` | by segment, 62,586 rows |
 | `TractionMotor_composition.xlsx` | current composition, 8 sheets, house schema |
+| `TractionMotor_magnet_elements.csv` | magnet `e-m` shares across SH/UH/EH grades (132 rows) |
+| `TractionMotor_element_mass_by_torque.csv` | magnet element masses in kg/vehicle (289,872 rows) |
+| `TractionMotor_heavy_rare_earth_scenarios.csv` | Dy and Tb across SH/UH/EH grades (288 rows) |
+| `TractionMotor_element_checks.csv` | iron-balance reconciliation (12 rows) |
 | `composition_audit.csv` | every finding, before and after correction |
+| `statistical_verification_summary.csv` | 37-check V&V summary written by `02_verify_statistics.py` |
+| `global_sensitivity_2050.csv` | 6-metric Global Sensitivity Analysis table written by `02_verify_statistics.py` |
 
-Plus seven figures in `figures/`.
+Plus **nine** figures in `figures/` (`01_material_efficiency.png` through `09_magnet_grade_scenarios.png`).
 
 `RAWCLICStockAndFlow` is pointed at `data/consolidated/` through
 `params.materials.traction_composition_dir` and reads the workbook where it
@@ -70,7 +84,8 @@ no copy** -- traction motor information lives in this project and nowhere else.
 ### Where a source lives, and why there are two places
 
 **A file this code opens is in `data/raw/`.** Today that is the Zenodo
-consolidated workbook and the EV Database fleet snapshot, and nothing else.
+consolidated workbook, the EV Database fleet snapshot, and Matthias's magnet
+element workbook (`10_MaterialElementDefinitions.xlsx`), and nothing else.
 `documentation/` holds what is read by a person and transcribed -- the Drexler
 paper, the practical and comprehensive reports, the critical review. The
 Drexler PDF is declared in the registry and never opened, which is the whole

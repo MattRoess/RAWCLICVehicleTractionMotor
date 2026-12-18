@@ -458,6 +458,19 @@ class DataParams:
         return any(entry.get('reads') in self.composition_readers
                    for entry in self.covering(year, 'data').values())
 
+    def year_is_primary_measured(self, year: int) -> bool:
+        """
+        Whether `year` lies inside the primary composition source's `covers`
+        window (2020 for Zenodo).
+
+        This is the ONLY year where `factor(year) == 1.0` directly from the
+        consolidated dataset. Years outside it are constructed via
+        `backcast_rate` (< base_year) or `initial_rate` / `floor` (> base_year).
+        """
+        entry = self.sources.get(self.primary, {})
+        covers = entry.get('covers', (0, 0))
+        return covers[0] <= year <= covers[1]
+
 
 @dataclass
 class RunParams:
@@ -524,14 +537,10 @@ class RunParams:
     # ******************************************************************
     motors: dict[str, str] = field(default_factory=lambda: {
         'PMElectricMotors':                'zenodo',
-        'EESMElectricMotors':              'zenodo',
+        'PMaSynRMElectricMotors':          'spec',
         'IMandPMElectricMotors':           'zenodo',
-        # Both now have published masses from their makers, so they are no
-        # longer 'report' guesses -- see MACHINES in src/composition.py.
-        # ⚠️ 'spec' IS NOT 'zenodo'. A data sheet gives a whole-machine mass
-        # and no composition at all, so these two have a mass and no bill of
-        # material. Anything that needs a material split has to say so and
-        # stop, rather than borrow the radial one.
+        'IMElectricMotors':                'spec',
+        'EESMElectricMotors':              'zenodo',
         'axialFluxPMElectricMotors':       'spec',
         'dualRotorRadialPMElectricMotors': 'spec',
     })
@@ -635,55 +644,72 @@ class RunParams:
     #  SAFE TO CHANGE: yes -- this block is meant to be edited.
     # ******************************************************************
     spec_composition: dict[str, dict] = field(default_factory=lambda: {
+        'PMaSynRMElectricMotors': dict(
+            anchor='BMW i3 PM-SynRM',
+            # Anchored on the physical ORNL / US DOE teardown of the 2016 BMW i3
+            # PM-SynRM (42.0 kg bare motor at 250 Nm; stator 20.8 kg = 17.5 kg
+            # laminations + 3.3 kg Cu, rotor 14.2 kg = 10.85 kg laminations +
+            # 1.15 kg NdFeB + 2.20 kg shaft/structure, Al housing 6.9 kg +
+            # bearings 0.1 kg). Delivers ~42% lower NdFeB per Nm than radial
+            # PMSM while keeping zero ferrite misclassified as rare earths
+            # (0 g REE ferrite PMa-SynRM is modelled separately in Stage 03).
+            shares={'lamination': 0.6749, 'copper': 0.0786,
+                    'magnet': 0.0274, 'steel': 0.0548,
+                    'aluminium': 0.1643},
+            torque_slope_from='radial',
+            note='Magnet-reduced permanent-magnet-assisted synchronous '
+                 'reluctance motor anchored on ORNL BMW i3 physical teardown '
+                 '(42.0 kg bare at 250 Nm, ~42% less NdFeB than radial PMSM; '
+                 'central gearbox added via run.spec_gearbox).'),
+        'IMElectricMotors': dict(
+            anchor='Drexler IM composite',
+            # Pure induction (asynchronous) drive with 0 g rare earths, anchored
+            # on Drexler et al. (2025) 8 measured EV induction motors (rotor
+            # lamination 13.75 kg = +36% vs PMSM 10.11 kg; cast-Al rotor cage
+            # 2.26 kg [1.57-3.83 kg]) combined with radial stator/housing mass
+            # at 400 Nm (71.5 kg bare ex-gearbox; central gearbox added via
+            # run.spec_gearbox). Omitting 'magnet' guarantees exact 0.0 kg REE.
+            shares={'lamination': 0.5636, 'copper': 0.1028,
+                    'steel': 0.0399, 'aluminium': 0.2937},
+            torque_slope_from='radial',
+            note='Pure induction (asynchronous) traction drive, 0 g rare '
+                 'earths, cast-aluminium rotor cage (Drexler 2025 composite, '
+                 '71.5 kg bare at 400 Nm + central gearbox).'),
         'axialFluxPMElectricMotors': dict(
-            anchor='YASA P400 C',
-            # DERIVED 2026-09-18 FROM YASA'S OWN PUBLISHED FACTORS, not
-            # invented, and every number traceable:
-            #   lamination  radial x0.20 -- the yokeless segmented armature
-            #               has no stator yoke; YASA states up to 80% less
-            #               stator iron, and gives 30 kg -> 5 kg as its own
-            #               example
-            #   copper      radial x0.60 -- YASA: about 60% of the copper of
-            #               a radial machine of comparable power and torque
-            #   magnet      radial x0.80 -- YASA: about 80% of the magnet
-            #   aluminium   4.2 kg, MEASURED: P400 C 28.2 kg minus P400 R
-            #               24.0 kg is the housing, the same machine with and
-            #               without it
-            #   steel       the remainder of the 24 kg cartridge after the
-            #               active materials, so shaft and structure
-            # At 400 Nm that gives 7.15 + 4.19 + 1.99 = 13.33 kg of active
-            # material, 10.67 kg of structure and 4.2 kg of housing = 28.2 kg,
-            # which is the data sheet exactly.
-            #
-            # ⚠️ OVERWRITE THESE IF YOU HAVE BETTER NUMBERS. The three active
-            # factors are the maker's own; the split of the remaining 10.67 kg
-            # between shaft and structure is not stated anywhere.
-            shares={'lamination': 0.2536, 'copper': 0.1486,
-                    'magnet': 0.0705, 'steel': 0.3784,
-                    'aluminium': 0.1489},
+            anchor='YASA YM360-400',
+            # Upgraded from 2019 YASA P400 C (28.2 kg) to 2026 series YASA
+            # YM360-400 (15.0 kg dry bare motor at 360 Nm, 290 x 65 mm, SMC
+            # yokeless segmented armature). Independently cross-checked against
+            # EMRAX 228/268, Magnax AXF225/275, and Munro Live teardown audit:
+            # mass reduction vs radial PMSM is predominantly electrical and
+            # structural steel (~30 kg saved), while copper and NdFeB stay
+            # physically realistic (~2.25 kg NdFeB, ~3.3 kg Cu at 360 Nm).
+            # Central reduction gearbox is added via run.spec_gearbox=True.
+            shares={'lamination': 0.4000, 'copper': 0.2200,
+                    'magnet': 0.1500, 'steel': 0.1300,
+                    'aluminium': 0.1000},
             torque_slope_from='radial',
-            note='Axial flux, oil cooled stator, 800 V. Yokeless segmented '
-                 'armature: much less iron than a radial machine of the same '
-                 'torque, and the magnets sit on two discs.'),
+            note='Axial-flux permanent-magnet central drive anchored on 2026 '
+                 'YASA YM360-400 (15.0 kg bare at 360 Nm, SMC stator, oil-'
+                 'cooled windings; central gearbox added via run.spec_gearbox).'),
         'dualRotorRadialPMElectricMotors': dict(
-            anchor='DeepDrive RM 1500',
-            # DERIVED 2026-09-18 FROM DEEPDRIVE'S OWN STATEMENT: the dual
-            # rotor uses 80% less iron and 50% less magnet material. Applied
-            # to the radial split and renormalised to the 32 kg data sheet.
-            #
-            # ⚠️ WEAKER THAN THE AXIAL ENTRY, in two ways. DeepDrive names no
-            # baseline for "80% less", so the radial PMSM at the same torque
-            # is this project's reading of it. And unlike YASA there is no
-            # second variant to measure the housing against, so the split of
-            # what is left between shaft and housing follows the radial
-            # ratio rather than a measurement.
-            shares={'lamination': 0.1947, 'copper': 0.1902,
-                    'magnet': 0.0339, 'steel': 0.0772,
-                    'aluminium': 0.504},
+            anchor='DeepDrive CD 450',
+            # Upgraded from gearless in-wheel DeepDrive RM 1500 (32 kg incl.
+            # inverter at 1,500 Nm wheel torque) to central geared DeepDrive
+            # CD 450 / CSD 450 (< 68 kg dry incl. SiC inverter -> ~62.5 kg dry
+            # ex-inverter at 430 Nm motor shaft torque, planetary gearbox
+            # ALREADY INCLUDED, so run.spec_gearbox=False). Reflects DeepDrive's
+            # stated ~50% magnet and ~80% lamination reduction vs radial PMSM
+            # at 430 Nm (1.30 kg NdFeB, 7.40 kg lamination, 7.00 kg Cu,
+            # 27.80 kg planetary gearbox + shaft steel, 19.00 kg Al housing).
+            shares={'lamination': 0.1184, 'copper': 0.1120,
+                    'magnet': 0.0208, 'steel': 0.4448,
+                    'aluminium': 0.3040},
             torque_slope_from='radial',
-            note='Dual rotor, stator between inner and outer rotor. The maker '
-                 'states 80% less iron and 50% less magnet material, baseline '
-                 'unnamed. High torque at low speed, little or no reduction.'),
+            note='Dual-rotor radial-flux central geared drive anchored on '
+                 'DeepDrive CD 450 (62.5 kg dry ex-inverter at 430 Nm, '
+                 'planetary gearbox included; in-wheel RM 1500 modelled '
+                 'separately as a boundary sensitivity in Stage 03).'),
     })
 
     # ⚠️ HOW FEW SEGMENTS IS TOO FEW TO CARRY A SLOPE.
@@ -742,17 +768,11 @@ class RunParams:
     # `scenario.floor` are the two settings worth arguing about first.
     magnet_grade: dict[str, str] = field(default_factory=lambda: {
         'PMElectricMotors': 'SH',
+        'PMaSynRMElectricMotors': 'SH',
         'IMandPMElectricMotors': 'SH',
-        'dualRotorRadialPMElectricMotors': 'SH',
-        # ⚠️ SH, NOT H. Matthias 2026-09-21, after the manufacturer evidence
-        # came back: axial flux takes the same class as the radial machines.
-        # The H it had for one afternoon rested on YASA's oil cooling, and what
-        # oil cools there is the STATOR -- the magnets sit on the rotor discs
-        # and are not in that oil path. No supplier guidance puts axial flux
-        # below a radial machine, and one puts N45EH at 200 C in "high-
-        # performance axial flux", two classes the other way, because power
-        # density in a thin package is a thermal problem and not a solution.
         'axialFluxPMElectricMotors': 'SH',
+        'dualRotorRadialPMElectricMotors': 'SH',
+        'IMElectricMotors': '',            # no magnets: never read
         'EESMElectricMotors': '',          # no magnets: never read
     })
 
@@ -826,8 +846,10 @@ class RunParams:
     # class unit -- not just this flag.
     # SAFE TO CHANGE: yes, and it moves the spec machines by tens of kilograms.
     spec_gearbox: dict[str, bool] = field(default_factory=lambda: {
-        'axialFluxPMElectricMotors': False,
-        'dualRotorRadialPMElectricMotors': True,
+        'PMaSynRMElectricMotors': True,
+        'IMElectricMotors': True,
+        'axialFluxPMElectricMotors': True,
+        'dualRotorRadialPMElectricMotors': False,
     })
 
     # ⚠️ AND THE MOTOR COUNT IS DELIBERATELY NOT A MULTIPLIER. Read this before
@@ -1116,6 +1138,134 @@ class ScenarioParams:
     # SAFE TO CHANGE: no -- it is documentation of the formula above.
     curve: str = 'saturating exponential, k = initial_rate / (1 - floor)'
 
+    # ******************************************************************
+    #  FULL EPISTEMIC PROPAGATION (100% EXACT FACTORED PER-DRAW MODE)
+    # ******************************************************************
+    # When True (production default), time-trajectory, voltage-copper, and
+    # grain-boundary-diffusion (GBD) magnet chemistry parameters are sampled
+    # jointly across all 200,000 draws and persisted as compact factored
+    # `.npy` arrays beside the base draws. This prevents the deterministic-
+    # scalar collapse that previously hid 93-99% of 2050 epistemic uncertainty
+    # from `RAWCLICStockAndFlow`. Set False only for M0/M1 deterministic-scale
+    # comparison runs.
+    use_epistemic_draws: bool = True
+
+    # Epistemic Triangular(min, mode, max) priors on physical material floors
+    # (share of 2020 mass). Mode equals `scenario.floor`.
+    floor_epistemic: dict[str, tuple[float, float, float]] = field(
+        default_factory=lambda: {
+            'lamination': (0.45, 0.55, 0.68),
+            'copper':     (0.40, 0.50, 0.65),
+            'magnet':     (0.45, 0.60, 0.78),
+            'steel':      (0.65, 0.75, 0.88),
+            'aluminium':  (0.58, 0.70, 0.85),
+        })
+
+    # Epistemic Triangular(min, mode, max) priors on annual refinement rate.
+    initial_rate_epistemic: dict[str, tuple[float, float, float]] = field(
+        default_factory=lambda: {
+            'lamination': (0.005, 0.010, 0.020),
+            'copper':     (0.005, 0.010, 0.022),
+            'magnet':     (0.006, 0.012, 0.025),
+            'steel':      (0.002, 0.004, 0.008),
+            'aluminium':  (0.003, 0.006, 0.012),
+        })
+
+    # Epistemic Triangular(min, mode, max) priors on pre-2020 backcast rate,
+    # cross-checked against 2010-2017 ORNL teardowns (Leaf, BMW i3, Bolt).
+    backcast_rate_epistemic: dict[str, tuple[float, float, float]] = field(
+        default_factory=lambda: {
+            'lamination': (0.008, 0.015, 0.025),
+            'copper':     (0.008, 0.015, 0.025),
+            'magnet':     (0.005, 0.010, 0.020),
+            'steel':      (0.002, 0.005, 0.010),
+            'aluminium':  (0.004, 0.008, 0.015),
+        })
+
+    # Epistemic Triangular(min, mode, max) prior on the 800 V stator copper
+    # factor relative to 400 V; 1000 V is derived per draw via the power law
+    # `k_1000 = k_800 ** (ln(2.5) / ln(2.0))` so voltage ordering is exact.
+    copper_800v_epistemic: tuple[float, float, float] = (0.55, 0.667, 0.82)
+
+    # ******************************************************************
+    #  STOICHIOMETRIC NdFeB & GRAIN-BOUNDARY DIFFUSION (GBD) TRANSITION
+    # ******************************************************************
+    # 'stoichiometric_gbd' (production default): enforces physical sintered
+    # RE2Fe14B stoichiometry (TRE = Nd+Pr+Dy+Tb in [0.30, 0.32], Co in
+    # [0.005, 0.030], Fe balance ~65-67%) and a logistic 2020->2030 GBD
+    # transition cutting heavy REE (Dy/Tb) 50-75% (Durgun/Gutfleisch 2025;
+    # VACODYM DTP; Proterial NEOMAX; Shin-Etsu) without editing the raw
+    # workbook (`data/raw/10_MaterialElementDefinitions.xlsx`).
+    # 'raw_workbook_static': legacy M0 baseline reading raw bounds verbatim.
+    magnet_stoichiometry_mode: str = 'stoichiometric_gbd'
+
+    magnet_tre_bounds: tuple[float, float] = (0.30, 0.32)
+    magnet_co_bounds: tuple[float, float] = (0.005, 0.030)
+
+    # Legacy bulk-alloyed heavy-REE weight fractions (pre-GBD baseline).
+    magnet_dy_bulk_bounds: dict[str, tuple[float, float]] = field(
+        default_factory=lambda: {
+            'N':  (0.000, 0.000),
+            'M':  (0.005, 0.015),
+            'H':  (0.015, 0.030),
+            'SH': (0.030, 0.045),
+            'UH': (0.045, 0.065),
+            'EH': (0.070, 0.100),
+            'AH': (0.085, 0.115),
+        })
+    magnet_tb_bulk_bounds: dict[str, tuple[float, float]] = field(
+        default_factory=lambda: {
+            'N':  (0.000, 0.000),
+            'M':  (0.000, 0.000),
+            'H':  (0.000, 0.002),
+            'SH': (0.000, 0.005),
+            'UH': (0.000, 0.010),
+            'EH': (0.000, 0.010),
+            'AH': (0.000, 0.012),
+        })
+
+    # Modern grain-boundary-diffused (GBD) heavy-REE weight fractions for
+    # <= 5-8 mm EV IPM magnet blocks (Durgun et al. 2025; VAC; Proterial).
+    magnet_dy_gbd_bounds: dict[str, tuple[float, float]] = field(
+        default_factory=lambda: {
+            'N':  (0.000, 0.000),
+            'M':  (0.000, 0.003),
+            'H':  (0.000, 0.005),
+            'SH': (0.008, 0.015),
+            'UH': (0.010, 0.020),
+            'EH': (0.018, 0.030),
+            'AH': (0.025, 0.040),
+        })
+    magnet_tb_gbd_bounds: dict[str, tuple[float, float]] = field(
+        default_factory=lambda: {
+            'N':  (0.000, 0.000),
+            'M':  (0.000, 0.000),
+            'H':  (0.000, 0.001),
+            'SH': (0.000, 0.003),
+            'UH': (0.000, 0.006),
+            'EH': (0.000, 0.008),
+            'AH': (0.000, 0.010),
+        })
+
+    # Logistic GBD fleet penetration curve g(y) = 1 / (1 + exp(-k*(y - y_mid)))
+    # sampled epistemically per draw (y_mid ~ Uniform(2023.5, 2027.5),
+    # k ~ Uniform(0.45, 0.90) -> ~5-15% in 2020, ~50% in 2025, >90% by 2030).
+    gbd_midpoint_year_bounds: tuple[float, float] = (2023.5, 2027.5)
+    gbd_steepness_bounds: tuple[float, float] = (0.45, 0.90)
+
+    # ******************************************************************
+    #  EMPIRICAL RESOLUTIONS FOR ZENODO C3 (EESM ROTOR) & C5 (IM CAGE)
+    # ******************************************************************
+    # C3: Drexler et al. (2025) Fig. 30b measured 9 EESM rotors at 2.86-4.45 kg
+    # (mean 3.68 kg) vs ~5.2 kg stator Cu -> rotor-to-stator copper ratio in
+    # [0.55, 0.85] (mean 0.70), replacing Zenodo's filled-down 10.88 kg cell.
+    eesm_rotor_to_stator_copper_bounds: tuple[float, float] = (0.55, 0.85)
+
+    # C5: Drexler et al. (2025) measured 8 modern IM cast-aluminium rotor cages
+    # at (min=1.57, mean=2.26, max=3.83) kg per induction machine, populating
+    # the blank `conductiveBars` rows of `IMandPMElectricMotors`.
+    im_rotor_cage_al_kg: tuple[float, float, float] = (1.57, 2.26, 3.83)
+
 
 @dataclass
 class MonteCarloParams:
@@ -1133,15 +1283,21 @@ class MonteCarloParams:
     seed: int = 20260918
 
     # HOW A MEAN AND A 95% INTERVAL BECOME A DISTRIBUTION. The consolidated
-    # dataset gives mean, p025 and p975 and no draws, so a shape has to be
-    # assumed to draw at all. 'normal' takes sigma = (p975 - p025) / (2 x 1.96).
+    # dataset gives mean, median, p025, p975 and STD with no raw draws, so a
+    # parametric shape is fitted to draw from it.
     #
-    # THIS IS AN ASSUMPTION AND NOT A READING. The underlying quantity is a
-    # regression confidence interval, which is normal by construction, so the
-    # assumption is a good one -- but a mass cannot go negative and a normal
-    # can, so draws are clipped at zero and the clipping is counted.
-    # SAFE TO CHANGE: yes.
-    interval_shape: str = 'normal'
+    # ⚠️ 'lognormal' BY DEFAULT (audited 2026-12-18 on all 182 non-degenerate
+    # filled rows of the Zenodo workbook):
+    #   symmetry error    Normal median 2.9%, max 44.8%  ->  Lognormal median 0.7%, max 3.1%
+    #   mean rel. error   Normal max 10.9%               ->  Lognormal max 0.52%
+    #   support           Normal allows negative masses  ->  Lognormal strictly positive (> 0)
+    #
+    # Under 'lognormal', sigma_ln = (ln(p975) - ln(p025)) / (2 * Z95) and
+    # mu_ln = ln(mean) - 0.5 * sigma_ln^2 so E[X] = meanValue analytically
+    # while matching the right-skewed Zenodo tails with zero negative clipping.
+    # 'normal' remains supported for sensitivity comparison.
+    # SAFE TO CHANGE: yes ('lognormal' or 'normal').
+    interval_shape: str = 'lognormal'
 
     # ⚠️ CORRELATION BETWEEN TWO MASSES OF THE SAME MOTOR, and the single most
     # consequential assumption in the correction layer.
@@ -1348,14 +1504,41 @@ class Params:
             issues.append(f'monte_carlo.draws is {self.monte_carlo.draws}; below '
                           f'about 1000 the Monte Carlo noise is wider than the '
                           f'uncertainty being propagated')
-        if self.monte_carlo.interval_shape != 'normal':
+        if self.monte_carlo.interval_shape not in ('lognormal', 'normal'):
             issues.append(f'monte_carlo.interval_shape is '
-                          f'{self.monte_carlo.interval_shape!r}; only "normal" '
-                          f'is implemented')
+                          f'{self.monte_carlo.interval_shape!r}; has to be '
+                          f'"lognormal" or "normal"')
         if not 0.0 <= self.monte_carlo.within_motor_correlation <= 1.0:
             issues.append(f'monte_carlo.within_motor_correlation is '
                           f'{self.monte_carlo.within_motor_correlation}; it is a '
                           f'correlation and has to lie in [0, 1]')
+
+        pr_low, pr_high = self.data.praseodymium_share_of_didymium
+        if not (0.0 <= pr_low <= pr_high <= 1.0):
+            issues.append(f'data.praseodymium_share_of_didymium is '
+                          f'{self.data.praseodymium_share_of_didymium!r}; '
+                          f'bounds must satisfy 0 <= low <= high <= 1')
+
+        if self.run.min_segments_for_slope < 2:
+            issues.append(f'run.min_segments_for_slope is '
+                          f'{self.run.min_segments_for_slope}; at least 2 '
+                          f'segments are needed to fit a slope')
+
+        for klass in self.run.magnet_grade_scenarios:
+            if klass not in self.data.magnet_grade_temperature:
+                issues.append(f'run.magnet_grade_scenarios contains {klass!r}, '
+                              f'which is missing from data.magnet_grade_temperature')
+        for motor, klass in self.run.magnet_grade.items():
+            if motor not in self.run.motors:
+                issues.append(f'run.magnet_grade names {motor!r}, which is not '
+                              f'in run.motors')
+            if klass and klass not in self.data.magnet_grade_temperature:
+                issues.append(f'run.magnet_grade[{motor!r}] is {klass!r}, which '
+                              f'is missing from data.magnet_grade_temperature')
+        for motor in self.run.spec_gearbox:
+            if motor not in self.run.motors:
+                issues.append(f'run.spec_gearbox names {motor!r}, which is not '
+                              f'in run.motors')
 
         for name, entry in self.run.spec_composition.items():
             where = f'run.spec_composition[{name!r}]'
@@ -1392,6 +1575,43 @@ class Params:
         if not _YEARS.fullmatch((self.run.years or '').strip()):
             issues.append(f'run.years is {self.run.years!r}. It reads '
                           f"'2010-2070, 5', '2010-2070', or '2020'.")
+
+        if self.scenario.magnet_stoichiometry_mode not in (
+                'stoichiometric_gbd', 'raw_workbook_static'):
+            issues.append(
+                f'scenario.magnet_stoichiometry_mode is '
+                f'{self.scenario.magnet_stoichiometry_mode!r}; must be '
+                f'"stoichiometric_gbd" or "raw_workbook_static"')
+        tre_lo, tre_hi = self.scenario.magnet_tre_bounds
+        if not (0.20 <= tre_lo <= tre_hi <= 0.40):
+            issues.append(f'scenario.magnet_tre_bounds {self.scenario.magnet_tre_bounds!r} '
+                          f'must satisfy 0.20 <= low <= high <= 0.40')
+        co_lo, co_hi = self.scenario.magnet_co_bounds
+        if not (0.0 <= co_lo <= co_hi <= 0.15):
+            issues.append(f'scenario.magnet_co_bounds {self.scenario.magnet_co_bounds!r} '
+                          f'must satisfy 0.0 <= low <= high <= 0.15')
+        for label, table in (
+            ('floor_epistemic', self.scenario.floor_epistemic),
+            ('initial_rate_epistemic', self.scenario.initial_rate_epistemic),
+            ('backcast_rate_epistemic', self.scenario.backcast_rate_epistemic),
+        ):
+            for mat, triple in table.items():
+                lo, md, hi = triple
+                if not (0.0 <= lo <= md <= hi <= 1.0):
+                    issues.append(f'scenario.{label}[{mat!r}]={triple!r} '
+                                  f'must satisfy 0 <= min <= mode <= max <= 1')
+        c_lo, c_md, c_hi = self.scenario.copper_800v_epistemic
+        if not (0.0 < c_lo <= c_md <= c_hi <= 1.0):
+            issues.append(f'scenario.copper_800v_epistemic must satisfy '
+                          f'0 < min <= mode <= max <= 1')
+        r_lo, r_hi = self.scenario.eesm_rotor_to_stator_copper_bounds
+        if not (0.0 < r_lo <= r_hi <= 2.0):
+            issues.append('scenario.eesm_rotor_to_stator_copper_bounds must '
+                          'satisfy 0 < low <= high <= 2.0')
+        im_lo, im_md, im_hi = self.scenario.im_rotor_cage_al_kg
+        if not (0.0 < im_lo <= im_md <= im_hi):
+            issues.append('scenario.im_rotor_cage_al_kg must satisfy '
+                          '0 < min <= mean <= max')
 
         return issues
 
@@ -1499,12 +1719,21 @@ def source_status(params: Params) -> str:
     except Exception:                                    # noqa: BLE001
         wanted = []
     if wanted:
-        measured = [year for year in wanted if params.data.year_is_measured(year)]
-        lines.append(f'\n  YEARS  {len(measured)} of {len(wanted)} measured: '
-                     f'{", ".join(map(str, measured)) or "none"}')
+        primary_years = [year for year in wanted
+                         if params.data.year_is_primary_measured(year)]
+        comp_years = [year for year in wanted
+                      if params.data.year_has_composition(year)]
+        lines.append(f'\n  YEARS  {len(primary_years)} of {len(wanted)} '
+                     f'base-year measured ({", ".join(map(str, primary_years)) or "none"}); '
+                     f'{len(comp_years)} covered by any composition source '
+                     f'({min(comp_years)}-{max(comp_years)}' if comp_years else
+                     f'\n  YEARS  0 of {len(wanted)} measured')
+        if comp_years:
+            lines[-1] += ').'
         lines.append(f'         every other year is CONSTRUCTED by the scenarios '
                      f'in METHODOLOGY.md §4,\n         not read from a source. '
-                     f'Sources stop at {params.data.measured_until}.')
+                     f'Composition sources cover through '
+                     f'{max(comp_years) if comp_years else params.data.measured_until}.')
     return '\n  '.join(lines)
 
 

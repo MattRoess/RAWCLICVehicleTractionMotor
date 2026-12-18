@@ -17,24 +17,31 @@ to the stock-and-flow model and holds nothing else:
 
     TractionMotor_for_stockandflow.xlsx   what 04_03_tractionmotors.py reads
     TractionMotor_for_stockandflow.csv    the same, for anything reading text
+    draws/                                200,000 base-year mass draws,
+                                          magnet-element chemistry draws,
+                                          torque grid, scales, and manifest
 
 and into `output.data_dir`, for this project's own use:
 
-    TractionMotor_composition.xlsx   the dataset, in the RAWCLIC house schema,
-                                     with this project's own quality columns
-    TractionMotor_composition.csv    the same, for anything that reads text
-    composition_audit.csv            every finding, before and after
-    composition_corrections.csv      what each correction changed
+    TractionMotor_composition.xlsx              current composition (8 sheets)
+    TractionMotor_composition.csv               corrected base dataset
+    TractionMotor_composition_current.csv       base year across voltages
+    TractionMotor_composition_trajectory.csv    2010-2070 by segment & voltage
+    TractionMotor_composition_by_torque.csv     2010-2070 by torque & voltage
+    TractionMotor_magnet_elements.csv           magnet e-m shares (SH/UH/EH)
+    TractionMotor_element_mass_by_torque.csv    magnet element masses (kg/veh)
+    TractionMotor_heavy_rare_earth_scenarios.csv Dy and Tb grade comparison
+    TractionMotor_element_checks.csv            iron balance reconciliation
+    composition_audit.csv                       findings before & after C1-C6
 
 ONE STAGE AND NOT FOUR. Auditing, verifying and correcting are one argument,
 not three tasks: the correction exists because the audit found something, and
 the audit afterwards is how we know the correction worked. Run separately they
 could disagree about which version of the data they were looking at.
 
-⚠️ WHAT THIS DATASET IS. The **current** composition -- the fleet as the
-sources describe it, corrected. It is NOT a trajectory. Of the years
-`run.years` asks for, one is measured; everything else is a modelling decision
-that §4 of METHODOLOGY.md builds and this stage does not.
+⚠️ ONLY 2020 IS DIRECTLY MEASURED (with Drexler 2025 covering 2018-2023 in
+aggregate). Every year outside 2020 is constructed via `scenario.backcast_rate`
+(< 2020) or `scenario.initial_rate` and `scenario.floor` (> 2020).
 """
 from __future__ import annotations
 
@@ -50,7 +57,8 @@ ensure_venv()
 import pandas as pd                                        # noqa: E402
 
 from src.composition import (CITATION, apply_corrections,   # noqa: E402
-                             composition_by_torque, export_stock_and_flow,
+                             composition_by_torque, epistemic_scales,
+                             export_stock_and_flow,
                              element_layer, figure_distributions,
                              figure_grade_scenarios,
                              heavy_rare_earth_scenarios,
@@ -200,20 +208,27 @@ def main() -> int:
               f'{params.scenario.base_voltage} V')
 
     _rule('Composition as a function of torque')
-    # The dict comes back holding the per-draw arrays -- see write_draws.
+    # Build the shared 200,000-draw factored epistemic multipliers once so
+    # composition_by_torque, export_stock_and_flow, element_layer, and disk
+    # arrays share the exact same draw index d across all years and voltages.
+    epistemic = epistemic_scales(params)
     draws_out: dict = {}
-    grid = composition_by_torque(corrected, params, draws_out=draws_out)
+    grid = composition_by_torque(corrected, params, draws_out=draws_out,
+                                 epistemic=epistemic)
     print(f'  {len(grid)} rows   '
+          f'{grid.componentKeyLevel1.nunique()} motor categories   '
           f'{grid.torque_nm.nunique()} torque points '
           f'{grid.torque_nm.min():.0f}-{grid.torque_nm.max():.0f} Nm   '
           f'{grid.productionYear.nunique()} years   no segment')
+    print(f'  epistemic draws: '
+          f'{"ENABLED (100% exact factored per-draw)" if params.scenario.use_epistemic_draws else "deterministic scalars"}')
     print(f'  {int(grid.extrapolated.sum())} rows beyond the fitted torque '
           f'range, flagged')
 
     check = verify_by_torque(grid, corrected, params)
     print(f'\n  does a torque give back what the segments say?')
-    print(f'    {"motor":<24}{"material":<12}{"n":>3}{"Ø kg":>8}'
-          f'{"Ø Fehler":>10}{"max":>8}{"R2":>7}')
+    print(f'    {"motor":<24}{"material":<12}{"n":>3}{"Mean kg":>8}'
+          f'{"Mean err":>10}{"Max kg":>8}{"R2":>7}')
     for _, row in check.iterrows():
         print(f'    {row.motor:<24}{row.material:<12}{int(row.n):>3}'
               f'{row.mean_kg:>8.2f}{row.mean_abs_error_pct:>9.1%}'
@@ -221,7 +236,7 @@ def main() -> int:
 
     _rule('Stock-and-flow export')
     export = export_stock_and_flow(grid, corrected, params,
-                                   draws_out=draws_out)
+                                   draws_out=draws_out, epistemic=epistemic)
     print(f'  {len(export)} rows   '
           f'{export.productKeyLevel3.nunique()} segments x '
           f'{export.componentKeyLevel1.nunique()} motor types x '
@@ -240,19 +255,26 @@ def main() -> int:
     # 'Written' section does and a fresh clone has neither.
     os.makedirs(params.output.data_dir, exist_ok=True)
     os.makedirs(params.output.consolidated_dir, exist_ok=True)
-    em_rows, element_mass, fractions = element_layer(grid, draws_out, params)
+    em_rows, element_mass, fractions = element_layer(
+        grid, draws_out, params, epistemic=epistemic)
     if not em_rows.empty:
         base = list(params.run.magnet_grade_scenarios)[0]
+        print(f'  stoichiometry mode: {params.scenario.magnet_stoichiometry_mode}')
         for klass in params.run.magnet_grade_scenarios:
-            names, drawn = fractions[('PMElectricMotors', klass)]
-            shares = {name: drawn[:, position].mean()
-                      for position, name in enumerate(names)}
-            print(f'  {klass:2} grade, '
-                  f'{params.data.magnet_grade_temperature[klass]:3} C'
-                  f'{"  <- base" if klass == base else "        "}   '
-                  f'Nd {shares["Nd"]:.3f}  Pr {shares["Pr"]:.4f}  '
-                  f'Dy {shares["Dy"]:.4f}  Tb {shares["Tb"]:.4f}  '
-                  f'Co {shares["Co"]:.4f}')
+            sub_em = em_rows[(em_rows.componentKeyLevel1 == 'PMElectricMotors') &
+                             (em_rows.grade_class == klass)].set_index('element')
+            tre20 = sum(sub_em.loc[e, 'meanValue'] for e in ('Nd', 'Pr', 'Dy', 'Tb'))
+            tre50 = sum(sub_em.loc[e, 'meanValue_2050'] for e in ('Nd', 'Pr', 'Dy', 'Tb'))
+            print(f'  {klass:2} ({params.data.magnet_grade_temperature[klass]:3} C)'
+                  f'{" <- base" if klass == base else "        "}  '
+                  f'2020: Nd {sub_em.loc["Nd","meanValue"]:.3f} '
+                  f'Pr {sub_em.loc["Pr","meanValue"]:.4f} '
+                  f'Dy {sub_em.loc["Dy","meanValue"]:.4f} '
+                  f'Tb {sub_em.loc["Tb","meanValue"]:.4f} '
+                  f'Co {sub_em.loc["Co","meanValue"]:.4f} '
+                  f'Fe {sub_em.loc["Fe","meanValue"]:.3f} (TRE {tre20:.3f}) | '
+                  f'2050 GBD: Dy {sub_em.loc["Dy","meanValue_2050"]:.4f} '
+                  f'Tb {sub_em.loc["Tb","meanValue_2050"]:.4f} (TRE {tre50:.3f})')
         checks = pd.DataFrame([
             magnet_element_check(params, motor, names, drawn, grade_class=klass)
             for (motor, klass), (names, drawn) in sorted(fractions.items())])
@@ -346,13 +368,14 @@ def main() -> int:
         log.to_excel(writer, sheet_name='corrections', index=False)
         declared().to_excel(writer, sheet_name='corrections_declared', index=False)
         bench.to_excel(writer, sheet_name='benchmark_drexler2025', index=False)
-    # THE DISTRIBUTION ITSELF, not a summary of it.
-    manifest = write_draws(draws_out, params, params.output.draws_dir)
+    # THE DISTRIBUTION ITSELF, plus 100% exact factored epistemic arrays.
+    manifest = write_draws(draws_out, params, params.output.draws_dir,
+                           epistemic=epistemic)
     if not manifest.empty:
-        print(f'  {params.output.draws_dir}: {len(manifest)} arrays, '
+        print(f'  {params.output.draws_dir}: {len(manifest)} base arrays, '
               f'{manifest.draws.iloc[0]:,} draws x '
               f'{manifest.torque_points.iloc[0]} torques, '
-              f'{manifest.mbytes.sum():.0f} MB')
+              f'{manifest.mbytes.sum():.0f} MB (+ factored epistemic arrays)')
 
     audit_path = os.path.join(params.output.data_dir, 'composition_audit.csv')
     pd.concat([before.assign(stage='before'),
@@ -360,10 +383,11 @@ def main() -> int:
 
     figures = params.output.figures_dir
     # THE DRAWS AS DISTRIBUTIONS. Every other figure here is a line and a band;
-    # these two plot the arrays themselves, including across all 13 years.
+    # these two plot the arrays themselves, including across all 61 years.
     distribution_figures = [
         figure_distributions(draws_out, params,
-                             os.path.join(figures, '08_distributions.png')),
+                             os.path.join(figures, '08_distributions.png'),
+                             epistemic=epistemic),
     ]
     if not em_rows.empty:
         distribution_figures.append(figure_grade_scenarios(
@@ -380,10 +404,11 @@ def main() -> int:
                           os.path.join(figures, '04_topologies.png')),
         figure_fleet(params, os.path.join(figures, '05_fleet_demand.png')),
         figure_all_types(grid, params,
-                         os.path.join(figures, '07_all_motor_types.png')),
+                         os.path.join(figures, '07_all_motor_types.png'),
+                         draws_out=draws_out, epistemic=epistemic),
         figure_by_torque(grid, params,
                          os.path.join(figures, '06_composition_by_torque.png'),
-                         corrected=corrected),
+                         corrected=corrected, draws_out=draws_out),
     ] + distribution_figures
 
     print(f'  {out}.xlsx              {len(current_year)} rows, '
@@ -420,11 +445,6 @@ def main() -> int:
     print(f'      Every other year is scenario.floor and '
           f'scenario.initial_rate -- constructed, not data.')
     return 0
-
-
-def _years(spec: str):
-    from src.params_schema import years_wanted
-    return years_wanted(spec)
 
 
 if __name__ == '__main__':

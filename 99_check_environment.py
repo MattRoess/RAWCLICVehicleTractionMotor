@@ -1,5 +1,5 @@
 """
-00_check_environment.py
+99_check_environment.py
 =======================
 
 **Copyright notice:** Copyright © 2026 Empa, Matthias Roesslein
@@ -10,7 +10,7 @@ composition workbook is present.
 
 Run it first, before writing or running anything else:
 
-    ./.venv/bin/python 00_check_environment.py
+    ./.venv/bin/python 99_check_environment.py
 
 There is deliberately NO hardcoded expected schema here. The traction-motor
 composition workbook is not in this folder yet, and inventing the columns it

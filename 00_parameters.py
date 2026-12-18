@@ -27,12 +27,16 @@ from __future__ import annotations
 import os
 import sys
 
-# Run under the project interpreter whatever was typed, and put the repo
-# root on the path. Must come before any third-party import.
+# Run under the project interpreter whatever was typed, and anchor cwd to the
+# project root. Must come before any third-party import.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from src.params_io import PARAMS_FILE, reference, save
-from src.params_schema import ParameterError, current, flatten, source_status
+from src.bootstrap import ensure_venv
+
+ensure_venv()
+
+from src.params_io import PARAMS_FILE, reference, save              # noqa: E402
+from src.params_schema import ParameterError, current, flatten, source_status  # noqa: E402
 
 REFERENCE_FILE = os.path.join('documentation', 'PARAMETER_REFERENCE.md')
 
