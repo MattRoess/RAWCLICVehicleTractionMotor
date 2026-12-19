@@ -3,6 +3,7 @@ src/params_schema.py
 ====================
 
 **Copyright notice:** Copyright © 2026 Empa, Matthias Roesslein
+**Licence:** CC BY 4.0, Creative Commons Attribution 4.0 International; the full text is in `LICENSE` at the root of the repository.
 
 **EVERY SETTING FOR THIS PROJECT IS IN THIS FILE.** Open it, change a value,
 press Run on `00_parameters.py`, then on the stages in order. Nothing is
@@ -236,6 +237,17 @@ class DataParams:
             reads='bom',
             citation='Argonne National Laboratory, R&D GREET, vehicle '
                      'material composition'),
+        'drexler2026': dict(
+            file='', sheet='',
+            role='verification', tier='tier2', vintage=2025, published=2026,
+            covers=(2019, 2025), horizon='historic',
+            reads='bom',
+            citation='Drexler, D. M. W., Kampker, A., Born, H. C., '
+                     'Hartmann, S., Schmaenk, F., & Dreyer, F. Review and '
+                     'Benchmarking of Electric Motor Product Design and '
+                     'Manufacturing Technologies from the Chinese Market. '
+                     'Energies 19(21), 5324 (2026). doi:10.3390/en19215324 '
+                     '(115 motors from 80 EVs; DARWIN/PEM)'),
     })
 
     # WHICH SOURCE IS THE BASE. The one every stage starts from, and the one
@@ -646,6 +658,7 @@ class RunParams:
     spec_composition: dict[str, dict] = field(default_factory=lambda: {
         'PMaSynRMElectricMotors': dict(
             anchor='BMW i3 PM-SynRM',
+            anchor_year=2016,
             # Anchored on the physical ORNL / US DOE teardown of the 2016 BMW i3
             # PM-SynRM (42.0 kg bare motor at 250 Nm; stator 20.8 kg = 17.5 kg
             # laminations + 3.3 kg Cu, rotor 14.2 kg = 10.85 kg laminations +
@@ -659,10 +672,11 @@ class RunParams:
             torque_slope_from='radial',
             note='Magnet-reduced permanent-magnet-assisted synchronous '
                  'reluctance motor anchored on ORNL BMW i3 physical teardown '
-                 '(42.0 kg bare at 250 Nm, ~42% less NdFeB than radial PMSM; '
-                 'central gearbox added via run.spec_gearbox).'),
+                 '(42.0 kg bare at 250 Nm in 2016, ~42% less NdFeB than radial '
+                 'PMSM; central gearbox added via run.spec_gearbox).'),
         'IMElectricMotors': dict(
             anchor='Drexler IM composite',
+            anchor_year=2020,
             # Pure induction (asynchronous) drive with 0 g rare earths, anchored
             # on Drexler et al. (2025) 8 measured EV induction motors (rotor
             # lamination 13.75 kg = +36% vs PMSM 10.11 kg; cast-Al rotor cage
@@ -674,9 +688,10 @@ class RunParams:
             torque_slope_from='radial',
             note='Pure induction (asynchronous) traction drive, 0 g rare '
                  'earths, cast-aluminium rotor cage (Drexler 2025 composite, '
-                 '71.5 kg bare at 400 Nm + central gearbox).'),
+                 '71.5 kg bare at 400 Nm in 2020 + central gearbox).'),
         'axialFluxPMElectricMotors': dict(
             anchor='YASA YM360-400',
+            anchor_year=2026,
             # Upgraded from 2019 YASA P400 C (28.2 kg) to 2026 series YASA
             # YM360-400 (15.0 kg dry bare motor at 360 Nm, 290 x 65 mm, SMC
             # yokeless segmented armature). Independently cross-checked against
@@ -690,10 +705,11 @@ class RunParams:
                     'aluminium': 0.1000},
             torque_slope_from='radial',
             note='Axial-flux permanent-magnet central drive anchored on 2026 '
-                 'YASA YM360-400 (15.0 kg bare at 360 Nm, SMC stator, oil-'
-                 'cooled windings; central gearbox added via run.spec_gearbox).'),
+                 'YASA YM360-400 (15.0 kg bare at 360 Nm in 2026, SMC stator, '
+                 'oil-cooled windings; central gearbox added via run.spec_gearbox).'),
         'dualRotorRadialPMElectricMotors': dict(
             anchor='DeepDrive CD 450',
+            anchor_year=2026,
             # Upgraded from gearless in-wheel DeepDrive RM 1500 (32 kg incl.
             # inverter at 1,500 Nm wheel torque) to central geared DeepDrive
             # CD 450 / CSD 450 (< 68 kg dry incl. SiC inverter -> ~62.5 kg dry
@@ -707,7 +723,7 @@ class RunParams:
                     'aluminium': 0.3040},
             torque_slope_from='radial',
             note='Dual-rotor radial-flux central geared drive anchored on '
-                 'DeepDrive CD 450 (62.5 kg dry ex-inverter at 430 Nm, '
+                 'DeepDrive CD 450 (62.5 kg dry ex-inverter at 430 Nm in 2026, '
                  'planetary gearbox included; in-wheel RM 1500 modelled '
                  'separately as a boundary sensitivity in Stage 03).'),
     })
@@ -1562,6 +1578,10 @@ class Params:
             if slope != 'radial' and not isinstance(slope, (int, float)):
                 issues.append(f'{where}["torque_slope_from"] is {slope!r}; it '
                               f"has to be 'radial' or a number in kg per Nm")
+            anchor_year = entry.get('anchor_year', self.scenario.base_year)
+            if not (isinstance(anchor_year, int) and 2010 <= anchor_year <= 2070):
+                issues.append(f'{where}["anchor_year"] is {anchor_year!r}; '
+                              f'must be an integer year in [2010, 2070]')
 
         if not 0.0 <= self.run.spec_share_uncertainty < 2.0:
             issues.append(f'run.spec_share_uncertainty is '

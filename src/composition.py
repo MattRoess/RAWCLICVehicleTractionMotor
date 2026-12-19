@@ -3,6 +3,7 @@ src/composition.py
 ==================
 
 **Copyright notice:** Copyright © 2026 Empa, Matthias Roesslein
+**Licence:** CC BY 4.0, Creative Commons Attribution 4.0 International; the full text is in `LICENSE` at the root of the repository.
 
 Everything between the source workbooks and the composition dataset: the
 benchmark, the audit, the corrections and the draws, in one file.
@@ -1796,21 +1797,26 @@ def trajectory(frame: pd.DataFrame, params: Params) -> pd.DataFrame:
 
 # ============================================================= 7 FIGURES
 # ======================================================================
-# USWDS Grade 60 colorblind-safe palette; secondary raw materials ordered first.
+# USWDS / Tol colorblind-safe master palette (all 7 colors mutually separated
+# by >= 23.7 normal CAM02-UCS and >= 12.7 protan/deutan/tritan CAM02-UCS);
+# secondary raw materials ordered first.
 USWDS_BLUE = '#005EA2'
-USWDS_VERMILION = '#D54309'
-USWDS_VIOLET = '#676CC8'
-USWDS_GREEN = '#4D8055'
-USWDS_TEAL = '#0081A1'
-USWDS_ORANGE = '#C05600'
+USWDS_VERMILION = '#B50909'
+USWDS_VIOLET = '#882255'
+USWDS_GREEN = '#2E6B3E'
+USWDS_TEAL = '#2E6B3E'
+USWDS_ORANGE = '#D9A520'
+USWDS_ROSE = '#CC79A7'
+USWDS_CHARCOAL = '#1B1B1B'
 USWDS_SLATE = '#565C65'
+INK = '#222222'
 
 MATERIAL_COLOUR = {
     'magnet': USWDS_VIOLET,
     'copper': USWDS_VERMILION,
     'lamination': USWDS_BLUE,
-    'steel': USWDS_SLATE,
-    'aluminium': USWDS_TEAL,
+    'steel': USWDS_CHARCOAL,
+    'aluminium': USWDS_ORANGE,
 }
 MATERIAL_LABEL = {
     'magnet': 'Permanent magnet',
@@ -1832,11 +1838,11 @@ MOTOR_LABEL = {
 
 MOTOR_COLOURS = {
     'PMElectricMotors': USWDS_BLUE,
-    'PMaSynRMElectricMotors': '#8A56AC',
-    'IMandPMElectricMotors': USWDS_TEAL,
-    'IMElectricMotors': USWDS_SLATE,
-    'EESMElectricMotors': USWDS_GREEN,
-    'axialFluxPMElectricMotors': USWDS_VIOLET,
+    'PMaSynRMElectricMotors': USWDS_VIOLET,
+    'IMandPMElectricMotors': USWDS_GREEN,
+    'IMElectricMotors': USWDS_CHARCOAL,
+    'EESMElectricMotors': USWDS_ORANGE,
+    'axialFluxPMElectricMotors': USWDS_ROSE,
     'dualRotorRadialPMElectricMotors': USWDS_VERMILION,
 }
 
@@ -1844,11 +1850,28 @@ GRADE_COLOURS = {
     'SH': USWDS_GREEN,
     'UH': USWDS_ORANGE,
     'EH': USWDS_VERMILION,
-    'H': USWDS_TEAL,
+    'H': USWDS_ROSE,
     'M': USWDS_BLUE,
-    'N': USWDS_SLATE,
-    'AH': '#8B0A03',
+    'N': USWDS_CHARCOAL,
+    'AH': USWDS_VIOLET,
 }
+
+
+def _swiss_formatter():
+    """Format non-year numeric axis ticks with Swiss thousands apostrophe (1'000)."""
+    from matplotlib.ticker import FuncFormatter
+
+    def _fmt(val, _pos):
+        if not np.isfinite(val):
+            return ''
+        if abs(val - round(val)) < 1e-6:
+            iv = int(round(val))
+            return f"{iv:,}".replace(",", "'") if abs(iv) >= 1000 else str(iv)
+        if abs(val) >= 1000:
+            return f"{val:,.1f}".replace(",", "'")
+        return f"{val:g}"
+
+    return FuncFormatter(_fmt)
 
 
 def _configure_matplotlib():
@@ -1895,7 +1918,7 @@ def _mark_measured(axis, params, years):
 
 
 def figure_factors(params, out_path: str, current: pd.DataFrame = None) -> str:
-    """Mass per vehicle against torque for the three radial configurations."""
+    """Active material mass against torque for the three fitted radial configurations."""
     plt = _configure_matplotlib()
 
     if current is None:
@@ -1910,8 +1933,8 @@ def figure_factors(params, out_path: str, current: pd.DataFrame = None) -> str:
         ('Rotor electrical steel', 'lamination',
          lambda f: f.componentKeyLevel3 == 'rotorSheetLaminationStack'),
     ]
-    show_years = [params.scenario.base_year, 2030, 2050, 2070]
-    shades = [USWDS_BLUE, USWDS_TEAL, USWDS_ORANGE, USWDS_SLATE]
+    show_years = [params.scenario.base_year, 2040, 2070]
+    shades = [USWDS_BLUE, USWDS_ORANGE, USWDS_VIOLET]
     REFERENCE_TORQUE = 500.0
 
     base = current[(current.voltageClass == params.scenario.base_voltage) &
@@ -1920,18 +1943,17 @@ def figure_factors(params, out_path: str, current: pd.DataFrame = None) -> str:
     motors = [m for m in params.run.motors if m in set(base.componentKeyLevel1)]
 
     figure, axes = plt.subplots(len(motors), len(columns),
-                                figsize=(9.6, 6.4), squeeze=False)
+                                figsize=(9.6, 6.6), squeeze=False)
 
     for row_index, motor in enumerate(motors):
         for column_index, (title, klass, picker) in enumerate(columns):
             axis = axes[row_index][column_index]
-            colour = MATERIAL_COLOUR[klass]
 
             block = base[(base.componentKeyLevel1 == motor) & picker(base) &
                          base.torque_min.notna() & base.meanValue.notna()].copy()
             if block.empty:
                 axis.text(0.5, 0.5, 'No data', ha='center', va='center',
-                          transform=axis.transAxes, fontsize=9, color=USWDS_SLATE)
+                          transform=axis.transAxes, fontsize=9, color=INK)
                 axis.set_xticks([])
                 axis.set_yticks([])
                 continue
@@ -1943,45 +1965,51 @@ def figure_factors(params, out_path: str, current: pd.DataFrame = None) -> str:
             for colour_year, year in zip(shades, show_years):
                 scale = (factor(year, klass, params) /
                          factor(params.scenario.base_year, klass, params))
-                axis.plot(span, (intercept + slope * span) * scale, lw=1.8,
+                axis.plot(span, (intercept + slope * span) * scale, lw=2.0,
                           color=colour_year,
                           label=str(year) if column_index == 0 and row_index == 0
                           else None)
 
             axis.plot(block.torque, block.meanValue, 'o', ms=4.5, mfc='white',
-                      mec=colour, mew=1.3, ls='none', zorder=6,
-                      label='Measured segment means'
+                      mec=USWDS_BLUE, mew=1.2, ls='none', zorder=6,
+                      label='Segment data (2020)'
                       if column_index == 0 and row_index == 0 else None)
             at_reference = intercept + slope * REFERENCE_TORQUE
             axis.plot([REFERENCE_TORQUE], [at_reference], marker='*', ms=9,
-                      color=USWDS_VERMILION, zorder=8,
+                      color=USWDS_VERMILION, ls='none', zorder=8,
                       label='500 Nm reference'
                       if column_index == 0 and row_index == 0 else None)
             axis.annotate(f'{at_reference:.1f} kg at 500 Nm\n(n={len(block)})',
                           xy=(0.04, 0.94), xycoords='axes fraction',
-                          fontsize=8.5, color='#222222', va='top')
+                          fontsize=8.2, color=INK, va='top')
 
             if row_index == 0:
                 axis.set_title(title, fontsize=11, weight='normal')
             if row_index == len(motors) - 1:
-                axis.set_xlabel('Vehicle torque (Nm)')
+                axis.set_xlabel('Vehicle torque (Nm)', fontsize=9.2)
             if column_index == 0:
                 short_motor = {
                     'PMElectricMotors': 'Permanent-magnet',
                     'EESMElectricMotors': 'Externally excited',
                     'IMandPMElectricMotors': 'Induction +\npermanent-magnet',
                 }.get(motor, MOTOR_LABEL.get(motor, motor))
-                axis.set_ylabel(f'{short_motor}\nMass (kg/vehicle)')
-            axis.set_ylim(bottom=0)
-            axis.set_xlim(left=0)
+                axis.set_ylabel(f'{short_motor}\nMass (kg/vehicle)', fontsize=9.2)
+            y_top = max(float(block.meanValue.max()),
+                        float((intercept + slope * span[-1])), at_reference) * 1.18
+            axis.set_ylim(0, y_top)
+            axis.set_xlim(0, span[-1] * 1.03)
+            axis.xaxis.set_major_formatter(_swiss_formatter())
 
     handles, labels = axes[0][0].get_legend_handles_labels()
-    figure.legend(handles, labels, loc='lower center', ncol=6, fontsize=9,
-                  frameon=False, bbox_to_anchor=(0.5, 0.0))
+    figure.legend(handles, labels, loc='lower center', ncol=5, fontsize=9.0,
+                  frameon=False, bbox_to_anchor=(0.5, 0.03))
+    figure.text(0.5, 0.006,
+                'Projection curves nearly coincide and lie on top of one another at low torque.',
+                ha='center', va='bottom', fontsize=8.2, color=INK)
     figure.suptitle(
         'Active material mass per vehicle against torque by drive configuration and year',
         fontsize=11.5, weight='normal', y=0.98)
-    figure.tight_layout(rect=(0, 0.06, 1, 0.94))
+    figure.tight_layout(rect=(0, 0.08, 1, 0.94))
     figure.savefig(out_path, dpi=200)
     plt.close(figure)
     return out_path
@@ -2015,27 +2043,24 @@ def figure_motor_mass(frame: pd.DataFrame, params, out_path: str) -> str:
 
         first, last = pivot.sum(axis=1).iloc[0], pivot.sum(axis=1).iloc[-1]
         axis.annotate(f'{first:.0f} kg', xy=(pivot.index[0], first),
-                      xytext=(4, 5), textcoords='offset points', fontsize=9)
+                      xytext=(4, 6), textcoords='offset points',
+                      fontsize=9.0, color=INK)
         axis.annotate(f'{last:.0f} kg ({last / first - 1:+.0%})',
-                      xy=(pivot.index[-1], last), xytext=(-62, 6),
-                      textcoords='offset points', fontsize=9)
+                      xy=(pivot.index[-1], last), xytext=(-4, 9),
+                      textcoords='offset points', ha='right', va='bottom',
+                      fontsize=9.0, color=INK)
 
-        unreliable = block[block.get('reliability', '') == 'unreliable'] \
-            if 'reliability' in block.columns else block.iloc[0:0]
-        title = MOTOR_LABEL.get(motor, motor)
-        if not unreliable.empty:
-            title += '\n(rotor copper flagged unreliable)'
-        axis.set_title(title, fontsize=11, weight='normal')
-        axis.set_xlabel('Production year')
+        axis.set_title(MOTOR_LABEL.get(motor, motor), fontsize=11, weight='normal')
+        axis.set_xlabel('Production year', fontsize=9.2)
 
-    axes[0].set_ylabel(f'Mass per vehicle, segment {segment} (kg)')
-    axes[0].set_ylim(bottom=0, top=axes[0].get_ylim()[1] * 1.12)
+    axes[0].set_ylabel(f'Mass per vehicle, segment {segment} (kg)', fontsize=9.2)
+    axes[0].set_ylim(bottom=0, top=axes[0].get_ylim()[1] * 1.15)
     handles, labels = axes[0].get_legend_handles_labels()
-    figure.legend(handles, labels, loc='lower center', ncol=5, fontsize=9,
-                  frameon=False, bbox_to_anchor=(0.5, 0.0))
+    figure.legend(handles, labels, loc='lower center', ncol=5, fontsize=9.0,
+                  frameon=False, bbox_to_anchor=(0.5, 0.01))
     figure.suptitle(
         f'Motor material composition per vehicle over time (segment {segment}, '
-        f'{params.scenario.base_voltage} V; 2020 base year, projected thereafter)',
+        f'{params.scenario.base_voltage} V)',
         fontsize=11.5, weight='normal', y=0.98)
     figure.tight_layout(rect=(0, 0.08, 1, 0.93))
     figure.savefig(out_path, dpi=200)
@@ -2044,8 +2069,10 @@ def figure_motor_mass(frame: pd.DataFrame, params, out_path: str) -> str:
 
 
 def figure_critical(frame: pd.DataFrame, params, out_path: str) -> str:
-    """Copper by voltage class and permanent magnet mass by motor type (segment C)."""
+    """Permanent magnet and copper mass by voltage class (segment C)."""
     plt = _configure_matplotlib()
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
 
     rows = frame[(frame.productKeyLevel3 == 'C') &
                  (frame.parameterCode == params.data.material_of_component) &
@@ -2056,46 +2083,61 @@ def figure_critical(frame: pd.DataFrame, params, out_path: str) -> str:
     axis = axes[0]
     magnet = rows[(rows.materialClass == 'magnet') &
                   (rows.voltageClass == params.scenario.base_voltage)]
+    mag_palette = {
+        'PMElectricMotors': USWDS_VIOLET,
+        'IMandPMElectricMotors': USWDS_GREEN,
+    }
+    mag_max = 0.0
     for motor, group in magnet.groupby('componentKeyLevel1'):
         series = group.groupby('productionYear')['meanValue'].sum()
         if series.sum() == 0:
             continue
-        axis.plot(series.index, series.values, lw=2.2,
-                  color=USWDS_VIOLET,
+        mag_max = max(mag_max, float(series.max()))
+        axis.plot(series.index, series.values, lw=2.0,
+                  color=mag_palette.get(motor, USWDS_VIOLET),
                   label=f'{MOTOR_LABEL.get(motor, motor)} (magnet)')
     _mark_measured(axis, params, sorted(set(rows.productionYear)))
-    axis.set_title('Permanent magnet mass (segment C, 400 V)',
-                   fontsize=11, weight='normal')
-    axis.set_ylim(bottom=0)
-    axis.set_ylabel('Mass per vehicle (kg)')
-    axis.set_xlabel('Production year')
+    axis.set_title('Permanent magnet mass (segment C)',
+                   fontsize=11, weight='normal', pad=10)
+    axis.set_ylim(0, max(mag_max * 1.18, 0.5))
+    axis.set_ylabel('Mass per vehicle (kg)', fontsize=9.2)
+    axis.set_xlabel('Production year', fontsize=9.2)
 
     # ---- copper by voltage class -----------------------------------------
     axis = axes[1]
     copper = rows[(rows.materialClass == 'copper') &
                   (rows.componentKeyLevel1 == 'PMElectricMotors')]
     shades = {400: USWDS_VERMILION, 800: USWDS_ORANGE, 1000: USWDS_BLUE}
+    cu_max = 0.0
     for volts, group in copper.groupby('voltageClass'):
         series = group.groupby('productionYear')['meanValue'].sum()
+        cu_max = max(cu_max, float(series.max()))
         ratio = params.scenario.copper_mass[volts]
-        axis.plot(series.index, series.values, lw=2.2,
+        v_txt = "1'000" if volts == 1000 else str(volts)
+        axis.plot(series.index, series.values, lw=2.0,
                   color=shades.get(volts, USWDS_VERMILION),
-                  label=f'{volts} V ({ratio:.0%} of 400 V copper)')
+                  label=f'{v_txt} V copper ({ratio:.0%} of 400 V)')
     _mark_measured(axis, params, sorted(set(rows.productionYear)))
-    axis.set_title('Copper mass by voltage (permanent-magnet, segment C)',
-                   fontsize=11, weight='normal')
-    axis.set_ylim(bottom=0)
-    axis.set_ylabel('Mass per vehicle (kg)')
-    axis.set_xlabel('Production year')
+    axis.set_title('Copper mass by voltage (segment C)',
+                   fontsize=11, weight='normal', pad=10)
+    axis.set_ylim(0, max(cu_max * 1.18, 1.0))
+    axis.set_ylabel('Mass per vehicle (kg)', fontsize=9.2)
+    axis.set_xlabel('Production year', fontsize=9.2)
 
     h0, l0 = axes[0].get_legend_handles_labels()
     h1, l1 = axes[1].get_legend_handles_labels()
-    figure.legend(h0 + h1, l0 + l1, loc='lower center', ncol=4, fontsize=9,
-                  frameon=False, bbox_to_anchor=(0.5, 0.0))
+    extra_h = [
+        Patch(facecolor=USWDS_SLATE, alpha=0.14, edgecolor='none'),
+        Line2D([0], [0], color=USWDS_SLATE, lw=1.0, ls='--', alpha=0.65),
+    ]
+    extra_l = ['2018-2023 source window', '2020 base year']
+    figure.legend(h0 + h1 + extra_h, l0 + l1 + extra_l,
+                  loc='lower center', ncol=3, fontsize=9.0,
+                  frameon=False, bbox_to_anchor=(0.5, 0.01))
     figure.suptitle(
-        'Permanent magnet and copper mass per vehicle (shaded: 2018-2023 composition sources; dashed: 2020 base year)',
+        'Permanent magnet and copper mass per vehicle over time (segment C)',
         fontsize=11.5, weight='normal', y=0.98)
-    figure.tight_layout(rect=(0, 0.10, 1, 0.93))
+    figure.tight_layout(rect=(0, 0.13, 1, 0.93), w_pad=2.2)
     figure.savefig(out_path, dpi=200)
     plt.close(figure)
     return out_path
@@ -2149,7 +2191,7 @@ def _regression_band(block: pd.DataFrame, params, span, draws: int = 0,
 
 
 def figure_topologies(current: pd.DataFrame, params, out_path: str) -> str:
-    """Published machine masses against shaft torque (gearbox excluded)."""
+    """Published bare-motor masses against shaft torque (gearbox excluded)."""
     plt = _configure_matplotlib()
 
     base = current[(current.voltageClass == params.scenario.base_voltage) &
@@ -2157,11 +2199,13 @@ def figure_topologies(current: pd.DataFrame, params, out_path: str) -> str:
                    (current.parameterCode == params.data.material_of_component) &
                    (current.componentKeyLevel2 != 'gearBox')]
 
-    figure, axes = plt.subplots(1, 2, figsize=(9.6, 5.8))
+    figure, axes = plt.subplots(1, 2, figsize=(9.8, 6.0))
     styles = {
-        'axialFluxPM': ('*', USWDS_VIOLET, 'Axial-flux data sheet'),
-        'axialFluxPM in-wheel': ('P', USWDS_ORANGE, 'In-wheel axial-flux data sheet'),
-        'dualRotorRadialPM': ('^', USWDS_VERMILION, 'Dual-rotor radial data sheet'),
+        'axialFluxPM': ('*', USWDS_ROSE, 'Axial-flux'),
+        'axialFluxPM in-wheel': ('P', USWDS_ROSE, 'In-wheel axial-flux'),
+        'dualRotorRadialPM': ('^', USWDS_VERMILION, 'Dual-rotor radial'),
+        'pmaSynRM': ('D', USWDS_VIOLET, 'Reluctance teardown'),
+        'inductionAlCage': ('s', USWDS_CHARCOAL, 'Pure induction'),
     }
     limit = 0.0
 
@@ -2177,7 +2221,7 @@ def figure_topologies(current: pd.DataFrame, params, out_path: str) -> str:
             span = np.linspace(low_t * 0.9, high_t, 40)
             median, p20, p80, low, high, torques, means = _regression_band(
                 block, params, span, motor=motor)
-            colour = MOTOR_COLOURS.get(motor, USWDS_SLATE)
+            colour = MOTOR_COLOURS.get(motor, USWDS_BLUE)
             axis.fill_between(span, low, high, color=colour, alpha=0.14, lw=0)
             axis.fill_between(span, p20, p80, color=colour, alpha=0.22, lw=0)
             axis.plot(span, median, lw=2.0, color=colour,
@@ -2187,12 +2231,12 @@ def figure_topologies(current: pd.DataFrame, params, out_path: str) -> str:
                       mew=1.2, ls='none')
 
         for topology, group in machines().groupby('topology'):
-            marker, colour, label = styles.get(topology, ('s', USWDS_SLATE, topology))
+            marker, colour, label = styles.get(topology, ('s', USWDS_CHARCOAL, topology))
             for certain, part in group.groupby('scope_certain'):
-                axis.plot(part.torque_shaft, part.mass_kg, marker, ms=9,
+                axis.plot(part.torque_shaft, part.mass_kg, marker, ms=8.5,
                           color=colour if certain else 'white',
-                          mec=colour, mew=1.5, ls='none', zorder=8,
-                          label=(label + ('' if certain else ' (scope uncertain)')
+                          mec=colour, mew=1.4, ls='none', zorder=8,
+                          label=(label + ('' if certain else ' (uncertain)')
                                  if axis_index == 1 else None))
             for _, row in group.iterrows():
                 t_val = float(row.torque_shaft)
@@ -2200,42 +2244,62 @@ def figure_topologies(current: pd.DataFrame, params, out_path: str) -> str:
                     continue
                 if axis_index == 1 and t_val <= limit * 1.05:
                     continue
-                short = (str(row['name']).replace('Equipmake ', '')
-                         .replace('DeepDrive ', '').replace('Donut Lab ', ''))
-                offsets = {
-                    'YASA P400 R': (6, -16),
-                    'YASA P400 C': (6, 6),
-                    'APM-200': (6, 6),
-                    'RM 1500': (-12, -16),
-                    'RM 1800': (-10, 10),
-                    'RM 2400': (6, 12),
+                short = (str(row['name'])
+                         .replace('Equipmake ', '')
+                         .replace('DeepDrive ', '')
+                         .replace('Donut Lab ', '')
+                         .replace('BMW i3 PM-SynRM', 'BMW i3')
+                         .replace('Drexler IM composite', 'Drexler')
+                         .replace('YASA YM360-400', 'YM360')
+                         .replace('21" hypercar', 'In-wheel 21 in'))
+                # Compact offset-point placement (no arrows -> tight non-overlapping boxes)
+                # (dx_pt, dy_pt, ha, va)
+                offset_map = {
+                    'YM360': (9, -4, 'left', 'center'),
+                    'YASA P400 R': (-9, -6, 'right', 'center'),
+                    'YASA P400 C': (9, 5, 'left', 'bottom'),
+                    'APM-200': (9, 0, 'left', 'center'),
+                    'BMW i3': (-8, -13, 'right', 'top'),
+                    'CD 450': (9, -8, 'left', 'top'),
+                    'Drexler': (-10, 18, 'right', 'bottom'),
+                    'RM 1500': (6, -14, 'center', 'top'),
+                    'RM 1800': (0, 14, 'center', 'bottom'),
+                    'RM 2400': (8, -14, 'left', 'top'),
+                    'In-wheel 21 in': (-6, 14, 'right', 'bottom'),
                 }
-                xy_off = offsets.get(short, (-40, 10))
-                axis.annotate(f'{short} ({row.mass_kg:.0f} kg)',
-                              xy=(t_val, row.mass_kg),
-                              xytext=xy_off, textcoords='offset points',
-                              fontsize=8, color=colour)
+                if short in offset_map:
+                    dx, dy, ha, va = offset_map[short]
+                    axis.annotate(
+                        f'{short} ({row.mass_kg:.0f} kg)',
+                        xy=(t_val, row.mass_kg),
+                        xytext=(dx, dy), textcoords='offset points',
+                        ha=ha, va=va, fontsize=8.0, color=INK)
 
-        axis.set_xlabel('Shaft torque (Nm)')
-        axis.set_ylabel('Motor mass excluding gearbox (kg)')
-        axis.set_ylim(0, None)
+        axis.set_xlabel('Shaft torque (Nm)', fontsize=9.2)
+        axis.set_ylabel('Bare motor mass (kg)', fontsize=9.2)
+        axis.set_ylim(0, 145)
+        axis.xaxis.set_major_formatter(_swiss_formatter())
 
-    axes[0].set_xlim(0, limit * 1.08)
-    axes[0].set_title(f'Fleet data range (up to {limit:.0f} Nm)',
+    axes[0].set_xlim(0, limit * 1.12)
+    axes[0].set_title(f'Fleet range (up to {limit:.0f} Nm)',
                       fontsize=11, weight='normal')
-    axes[1].set_xlim(0, 4600)
-    axes[1].axvspan(limit, 4600, color=USWDS_SLATE, alpha=0.07, lw=0)
-    axes[1].set_title('Full manufacturer torque range (shaded: beyond fleet fit)',
+    axes[1].set_xlim(0, 4650)
+    axes[1].axvline(limit, color=USWDS_SLATE, ls='--', lw=1.2, alpha=0.8,
+                    label='Fleet fit limit')
+    axes[1].set_title('Full manufacturer torque range',
                       fontsize=11, weight='normal')
 
     h0, l0 = axes[0].get_legend_handles_labels()
     h1, l1 = axes[1].get_legend_handles_labels()
-    figure.legend(h0 + h1, l0 + l1, loc='lower center', ncol=3, fontsize=8.8,
-                  frameon=False, bbox_to_anchor=(0.5, 0.0))
+    figure.legend(h0 + h1, l0 + l1, loc='lower center', ncol=4, fontsize=9.0,
+                  frameon=False, bbox_to_anchor=(0.5, 0.032))
+    figure.text(0.5, 0.006,
+                'Fitted radial drive curves lie on top of one another at mid-range torque.',
+                ha='center', va='bottom', fontsize=8.2, color=INK)
     figure.suptitle(
-        'Published bare-motor mass against shaft torque (gearbox excluded; 95% and 60% bands)',
+        'Published bare-motor mass against shaft torque (gearbox excluded)',
         fontsize=11.5, weight='normal', y=0.98)
-    figure.tight_layout(rect=(0, 0.12, 1, 0.93))
+    figure.tight_layout(rect=(0, 0.145, 1, 0.94))
     figure.savefig(out_path, dpi=200)
     plt.close(figure)
     return out_path
@@ -2249,9 +2313,9 @@ def figure_fleet(params, out_path: str) -> str:
     frame = frame[frame.year.between(2020, 2026) & frame.torque_nm.notna()]
     segments = ['B', 'C', 'D', 'F', 'JB', 'JC', 'JD']
     palette = [USWDS_BLUE, USWDS_VERMILION, USWDS_GREEN, USWDS_VIOLET,
-               USWDS_TEAL, USWDS_ORANGE, USWDS_SLATE]
+               USWDS_ORANGE, USWDS_ROSE, USWDS_CHARCOAL]
 
-    figure, axes = plt.subplots(1, 2, figsize=(9.6, 5.4))
+    figure, axes = plt.subplots(1, 2, figsize=(9.6, 5.6))
     for axis, (column, label, title) in zip(axes, [
             ('torque_per_motor', 'Median torque per motor (Nm)',
              'Torque per motor (flat within segment)'),
@@ -2263,21 +2327,24 @@ def figure_fleet(params, out_path: str) -> str:
             medians = block.groupby('year')[column].median().where(counts >= 5).dropna()
             if len(medians) < 3:
                 continue
-            axis.plot(medians.index, medians.values, 'o-', ms=4.5, lw=1.8,
+            axis.plot(medians.index, medians.values, 'o-', ms=4.5, lw=2.0,
                       color=palette[index % len(palette)],
                       label=f'Segment {segment} (n={len(block)})')
-        axis.set_xlabel('Market introduction year')
-        axis.set_ylabel(label)
+        axis.set_xlabel('Market introduction year', fontsize=9.2)
+        axis.set_ylabel(label, fontsize=9.2)
         axis.set_title(title, fontsize=11, weight='normal')
         axis.set_ylim(bottom=0)
 
     handles, labels = axes[0].get_legend_handles_labels()
-    figure.legend(handles, labels, loc='lower center', ncol=4, fontsize=8.8,
-                  frameon=False, bbox_to_anchor=(0.5, 0.0))
+    figure.legend(handles, labels, loc='lower center', ncol=4, fontsize=9.0,
+                  frameon=False, bbox_to_anchor=(0.5, 0.032))
+    figure.text(0.5, 0.006,
+                'Several vehicle segments share similar medians and lie on top of one another.',
+                ha='center', va='bottom', fontsize=8.2, color=INK)
     figure.suptitle(
-        'Battery-electric fleet torque and power demand per motor (1,438 models, at least 5 models/year)',
+        "Battery-electric fleet torque and power demand per motor (1'438 models, >= 5 models/year)",
         fontsize=11.5, weight='normal', y=0.98)
-    figure.tight_layout(rect=(0, 0.11, 1, 0.93))
+    figure.tight_layout(rect=(0, 0.14, 1, 0.93))
     figure.savefig(out_path, dpi=200)
     plt.close(figure)
     return out_path
@@ -2592,6 +2659,7 @@ def _spec_by_torque(radial: pd.DataFrame, params: Params,
         anchor = sheets.loc[anchor_name]
         anchor_torque = float(anchor.torque_shaft)
         anchor_mass = float(anchor.mass_kg)
+        anchor_year = int(entry.get('anchor_year', params.scenario.base_year))
         anchor_has_gbx = (str(anchor.scope) == 'drive_unit_ex_inverter')
         shape_s = shape_full if anchor_has_gbx else shape_bare
 
@@ -2646,9 +2714,18 @@ def _spec_by_torque(radial: pd.DataFrame, params: Params,
             share_draws = dict(zip(classes, simplex.T))
 
         for klass, share in entry['shares'].items():
+            # Anchor each spec machine at its actual physical vintage (`anchor_year`,
+            # e.g. 2016 for ORNL BMW i3, 2026 for YASA YM360-400 and DeepDrive CD 450)
+            # before mapping onto the shared 2020 base-year coordinate system, so
+            # downstream `base_2020 * year_scale[klass](y)` hits the exact datasheet
+            # mass at `y == anchor_year` without double-counting 2020->2026 trends.
+            vintage_to_base = (
+                1.0 / factor(anchor_year, klass, params)
+                if anchor_year != params.scenario.base_year else 1.0
+            )
             klass_draws = None
             if totals_draws is not None and share_draws is not None:
-                klass_draws = totals_draws * share_draws[klass][:, None]
+                klass_draws = (totals_draws * share_draws[klass][:, None]) * vintage_to_base
                 if gearbox_draws is not None and klass == 'steel':
                     klass_draws = klass_draws + gearbox_draws
                 klass_draws = np.maximum(0.0, klass_draws)
@@ -2674,7 +2751,7 @@ def _spec_by_torque(radial: pd.DataFrame, params: Params,
                 for yi, year in enumerate(years):
                     yb = year_basis_list[yi]
                     year_voltage = factor(year, klass, params) * voltage_scale
-                    scale = year_voltage * share
+                    scale = year_voltage * share * vintage_to_base
                     for index, torque in enumerate(grid):
                         if klass_draws is not None:
                             mean_val = float(m_arr[yi, index])
@@ -3244,10 +3321,11 @@ def figure_distributions(draws_out: dict, params: Params, out_path: str,
                          torque: float = 400.0,
                          epistemic: dict | None = None) -> str:
     """
-    The 200,000 draws as distributions and true joint epistemic trajectories
-    (2x2 A4 landscape).
+    200'000-simulation distributions and full-epistemic trajectories across all
+    drive configurations at 400 Nm (one color = one drive configuration).
     """
     plt = _configure_matplotlib()
+    from matplotlib.lines import Line2D
     from src.params_schema import years_wanted
 
     grid = years_wanted(params.run.torque_grid)
@@ -3256,28 +3334,25 @@ def figure_distributions(draws_out: dict, params: Params, out_path: str,
     if epistemic is None:
         epistemic = epistemic_scales(params)
 
-    figure, axes = plt.subplots(2, 2, figsize=(9.6, 6.5))
+    figure, axes = plt.subplots(2, 2, figsize=(9.8, 6.8))
 
-    # ---- top-left: every material of permanent-magnet motor at 400 Nm ----
+    # ---- top-left: total motor mass distribution at 400 Nm (2020) --------
     axis = axes[0, 0]
-    for klass in MATERIAL_COLOUR:
-        arrays = [array for (motor, _c, _s, material), array in draws_out.items()
-                  if motor == 'PMElectricMotors' and material == klass]
+    for motor, colour in MOTOR_COLOURS.items():
+        arrays = [array for (this, _c, _s, _m), array in draws_out.items()
+                  if this == motor]
         if not arrays:
             continue
         total = np.zeros(arrays[0].shape[0], dtype=np.float64)
         for array in arrays:
             total += array[:, column]
-        axis.hist(total, bins=140, histtype='step', lw=1.7, density=True,
-                  color=MATERIAL_COLOUR[klass],
-                  label=f'{MATERIAL_LABEL[klass]} ({np.median(total):.1f} kg)')
-    axis.set_title(f'Permanent-magnet materials at {grid[column]:.0f} Nm (2020)',
-                   fontsize=11, weight='normal')
-    axis.set_xlabel('Mass per vehicle (kg)')
-    axis.set_ylabel('Probability density')
-    axis.legend(fontsize=8.2, frameon=False, loc='upper right')
+        axis.hist(total, bins=120, histtype='step', lw=2.0, density=True,
+                  color=colour)
+    axis.set_title('Total motor mass (2020)', fontsize=11, weight='normal')
+    axis.set_xlabel('Mass (kg)', fontsize=9.2)
+    axis.set_ylabel('Density', fontsize=9.2)
 
-    # ---- top-right: permanent magnet by drive configuration at 400 Nm ----
+    # ---- top-right: permanent magnet distribution at 400 Nm (2020) -------
     axis = axes[0, 1]
     for motor, colour in MOTOR_COLOURS.items():
         arrays = [array for (this, _c, _s, material), array in draws_out.items()
@@ -3287,19 +3362,13 @@ def figure_distributions(draws_out: dict, params: Params, out_path: str,
         total = np.zeros(arrays[0].shape[0], dtype=np.float64)
         for array in arrays:
             total += array[:, column]
-        width = ((np.percentile(total, 97.5) - np.percentile(total, 2.5)) /
-                 (2 * max(np.median(total), 1e-12)))
-        axis.hist(total, bins=140, histtype='step', lw=1.7, density=True,
-                  color=colour,
-                  label=f'{MOTOR_LABEL[motor]} ({np.median(total):.2f} kg, ±{width:.0%})')
-    axis.set_title(f'Permanent magnet mass at {grid[column]:.0f} Nm (2020)',
-                   fontsize=11, weight='normal')
-    axis.set_xlabel('Mass per vehicle (kg)')
-    axis.set_ylabel('Probability density')
-    axis.set_ylim(0, axis.get_ylim()[1] * 1.55)
-    axis.legend(fontsize=7.6, frameon=False, loc='upper right')
+        axis.hist(total, bins=120, histtype='step', lw=2.0, density=True,
+                  color=colour)
+    axis.set_title('Permanent magnet mass (2020)', fontsize=11, weight='normal')
+    axis.set_xlabel('Mass (kg)', fontsize=9.2)
+    axis.set_ylabel('Density', fontsize=9.2)
 
-    def over_time(axis, only, title: str, decimals: int) -> None:
+    def over_time(axis, only, title: str) -> None:
         for motor, colour in MOTOR_COLOURS.items():
             by_material = {}
             for (this, _component, _sub, material), array in draws_out.items():
@@ -3321,29 +3390,31 @@ def figure_distributions(draws_out: dict, params: Params, out_path: str,
                 p80.append(q80)
                 low.append(q025)
                 high.append(q975)
-            axis.plot(years, median, lw=1.9, color=colour,
-                      label=f'{MOTOR_LABEL[motor]} ({median[0]:.{decimals}f} to '
-                            f'{median[-1]:.{decimals}f} kg)')
+            axis.plot(years, median, lw=2.0, color=colour,
+                      label=MOTOR_LABEL[motor])
             axis.fill_between(years, low, high, color=colour, alpha=0.11, lw=0)
             axis.fill_between(years, p20, p80, color=colour, alpha=0.18, lw=0)
         _mark_measured(axis, params, years)
         axis.set_title(title, fontsize=11, weight='normal')
-        axis.set_ylabel('Mass per vehicle (kg)')
-        axis.set_xlabel('Production year')
+        axis.set_ylabel('Mass (kg)', fontsize=9.2)
+        axis.set_xlabel('Year', fontsize=9.2)
         axis.set_ylim(bottom=0)
 
-    over_time(axes[1, 0], None,
-              f'Total motor mass at {grid[column]:.0f} Nm (full epistemic 95% & 60%)', 0)
-    over_time(axes[1, 1], 'magnet',
-              f'Magnet mass at {grid[column]:.0f} Nm (full epistemic 95% & 60%)', 2)
+    over_time(axes[1, 0], None, 'Total motor mass (2010-2070)')
+    over_time(axes[1, 1], 'magnet', 'Permanent magnet mass (2010-2070)')
 
     handles, labels = axes[1, 0].get_legend_handles_labels()
-    figure.legend(handles, labels, loc='lower center', ncol=3, fontsize=8.0,
-                  frameon=False, bbox_to_anchor=(0.5, 0.0))
+    handles.append(Line2D([0], [0], color=USWDS_SLATE, lw=1.0, ls='--', alpha=0.65))
+    labels.append('2020 base')
+    figure.legend(handles, labels, loc='lower center', ncol=4, fontsize=9.0,
+                  frameon=False, bbox_to_anchor=(0.5, 0.03))
+    figure.text(0.5, 0.005,
+                'Curves with close medians lie on top of one another.',
+                ha='center', va='bottom', fontsize=8.2, color=INK)
     figure.suptitle(
-        'Monte Carlo distributions with full epistemic trajectory propagation (200,000 draws; dashed: 2020 base)',
-        fontsize=11.2, weight='normal', y=0.99)
-    figure.tight_layout(rect=(0, 0.11, 1, 0.95))
+        'Motor mass distributions and 2010-2070 trajectories at 400 Nm',
+        fontsize=11.5, weight='normal', y=0.985)
+    figure.tight_layout(rect=(0, 0.11, 1, 0.955))
     figure.savefig(out_path, dpi=200)
     plt.close(figure)
     return out_path
@@ -3354,6 +3425,7 @@ def figure_grade_scenarios(element_mass: pd.DataFrame, fractions: dict,
                            out_path: str, torque: float = 400.0) -> str:
     """Heavy rare-earth (dysprosium and terbium) sensitivity to magnet temperature grade."""
     plt = _configure_matplotlib()
+    from matplotlib.lines import Line2D
     from src.params_schema import years_wanted
 
     grid = years_wanted(params.run.torque_grid)
@@ -3374,36 +3446,26 @@ def figure_grade_scenarios(element_mass: pd.DataFrame, fractions: dict,
     def grade_label(klass: str) -> str:
         temp = params.data.magnet_grade_temperature[klass]
         suffix = ' (base)' if klass == base_class else ''
-        return f'{temp} °C grade{suffix}'
+        return f'{temp} °C{suffix}'
 
-    figure, axes = plt.subplots(1, 3, figsize=(9.6, 5.2))
+    # Wide A4-landscape aspect keeps every distribution panel width/height > 1.0
+    figure, axes = plt.subplots(1, 3, figsize=(9.8, 4.4))
 
     for panel, element in enumerate(('Dy', 'Tb')):
         axis = axes[panel]
-        medians_e = {}
         for klass in scenarios:
             names, drawn = fractions[(motor, klass)]
             share = drawn[:, names.index(element)]
             mass = magnet * share
             if mass.max() <= 0:
                 continue
-            medians_e[klass] = round(float(np.median(mass)), 5)
-            axis.hist(mass, bins=120, histtype='step', lw=1.8, density=True,
-                      color=GRADE_COLOURS.get(klass, USWDS_SLATE),
-                      label=f'{grade_label(klass)}: {np.median(mass):.3f} kg')
-        axis.set_title(f'{element_names[element]} at {grid[column]:.0f} Nm (2020)',
+            axis.hist(mass, bins=100, histtype='step', lw=2.0, density=True,
+                      color=GRADE_COLOURS.get(klass, USWDS_CHARCOAL))
+        axis.set_title(f'{element_names[element]} (2020)',
                        fontsize=11, weight='normal')
-        axis.set_xlabel('Mass per vehicle (kg)')
+        axis.set_xlabel('Mass (kg)', fontsize=9.2)
         if panel == 0:
-            axis.set_ylabel('Probability density')
-
-        if len(set(medians_e.values())) < len(medians_e):
-            axis.set_ylim(0, axis.get_ylim()[1] * 1.26)
-            axis.text(0.52, 0.97,
-                      '180 °C and 200 °C grades share identical\n'
-                      '2020 bounds (curves overlap)',
-                      ha='center', va='top', transform=axis.transAxes,
-                      fontsize=7.8, color=USWDS_SLATE)
+            axis.set_ylabel('Density', fontsize=9.2)
 
     axis = axes[2]
     heavy = element_mass[(element_mass.componentKeyLevel1 == motor) &
@@ -3414,25 +3476,26 @@ def figure_grade_scenarios(element_mass: pd.DataFrame, fractions: dict,
         block = heavy[heavy.grade_class == klass].sort_values('productionYear')
         if block.empty:
             continue
-        colour = GRADE_COLOURS.get(klass, USWDS_SLATE)
+        colour = GRADE_COLOURS.get(klass, USWDS_CHARCOAL)
         axis.plot(block.productionYear, block.medianValue, lw=2.0, color=colour,
                   label=grade_label(klass))
         axis.fill_between(block.productionYear, block.p025, block.p975,
                           color=colour, alpha=0.16, lw=0)
     _mark_measured(axis, params, years)
-    axis.set_title('Dysprosium over time (GBD transition, 95% band)',
-                   fontsize=10.5, weight='normal')
-    axis.set_xlabel('Production year')
-    axis.set_ylabel('Mass per vehicle (kg)')
+    axis.set_title('Dysprosium (2010-2070)', fontsize=11, weight='normal')
+    axis.set_xlabel('Year', fontsize=9.2)
+    axis.set_ylabel('Mass (kg)', fontsize=9.2)
     axis.set_ylim(bottom=0)
 
     handles, labels = axes[2].get_legend_handles_labels()
-    figure.legend(handles, labels, loc='lower center', ncol=3, fontsize=9,
-                  frameon=False, bbox_to_anchor=(0.5, 0.0))
+    handles.append(Line2D([0], [0], color=USWDS_SLATE, lw=1.0, ls='--', alpha=0.65))
+    labels.append('2020 base')
+    figure.legend(handles, labels, loc='lower center', ncol=4, fontsize=9.0,
+                  frameon=False, bbox_to_anchor=(0.5, 0.008))
     figure.suptitle(
-        'Heavy rare-earth demand by magnet operating-temperature grade (permanent-magnet drive, 400 Nm)',
+        'Heavy rare-earth demand by magnet grade (400 Nm)',
         fontsize=11.5, weight='normal', y=0.98)
-    figure.tight_layout(rect=(0, 0.09, 1, 0.93))
+    figure.tight_layout(rect=(0, 0.085, 1, 0.93))
     figure.savefig(out_path, dpi=200)
     plt.close(figure)
     return out_path
@@ -3666,24 +3729,29 @@ def figure_by_torque(grid: pd.DataFrame, params, out_path: str,
         axis.axvspan(high_obs, float(block.torque_nm.max()), color=USWDS_SLATE,
                      alpha=0.07, lw=0)
         axis.set_title(f'{MATERIAL_LABEL[klass]} (±{width_500 / 2:.0%} at 500 Nm)',
-                       fontsize=10.5, weight='normal')
-        axis.set_xlabel('Vehicle torque (Nm)')
-        axis.set_ylabel('Mass per vehicle (kg)')
+                       fontsize=11.0, weight='normal')
+        axis.set_xlabel('Vehicle torque (Nm)', fontsize=9.2)
+        axis.set_ylabel('Mass per vehicle (kg)', fontsize=9.2)
         axis.set_ylim(bottom=0)
+        axis.xaxis.set_major_formatter(_swiss_formatter())
 
     # Free 6th panel holds the shared legend cleanly outside all data panels.
+    from matplotlib.patches import Patch
     legend_ax = flat_axes[len(classes)]
     legend_ax.axis('off')
     handles, labels = flat_axes[0].get_legend_handles_labels()
-    legend_ax.legend(handles, labels, loc='upper center',
-                     bbox_to_anchor=(0.5, 0.94), frameon=False, fontsize=9.2,
-                     title='Projection year & data', title_fontsize=9.8)
-    legend_ax.text(0.5, 0.14,
-                   'Shaded bands show 95% and 60%\n'
-                   'fit uncertainty (2020 base year).\n'
-                   'Grey region: beyond fitted torque range.',
-                   ha='center', va='center', transform=legend_ax.transAxes,
-                   fontsize=8.3, color=USWDS_SLATE)
+    handles.extend([
+        Patch(facecolor=MATERIAL_COLOUR['magnet'], alpha=0.28, edgecolor='none'),
+        Patch(facecolor=MATERIAL_COLOUR['magnet'], alpha=0.14, edgecolor='none'),
+        Patch(facecolor=USWDS_SLATE, alpha=0.10, edgecolor='none'),
+    ])
+    labels.extend([
+        '60% interval (2020)',
+        '95% interval (2020)',
+        'Beyond fitted torque range',
+    ])
+    legend_ax.legend(handles, labels, loc='center', frameon=False, fontsize=9.0,
+                     labelspacing=0.65)
 
     figure.suptitle(
         'Permanent-magnet drive material mass against torque (400 V; secondary raw materials first)',
@@ -3700,9 +3768,11 @@ def figure_all_types(grid: pd.DataFrame, params, out_path: str,
                      epistemic: dict | None = None) -> str:
     """
     All drive configurations against torque, with true drawn total-mass
-    95% and 60% bands (adaptive 2x3 or 2x4 A4 landscape, legend in free panel).
+    95% and 60% bands (2x4 A4 landscape, legend in free panel).
     """
     plt = _configure_matplotlib()
+    from matplotlib.lines import Line2D
+    from matplotlib.patches import Patch
     from src.params_schema import years_wanted
 
     years = [params.scenario.base_year, 2045, 2070]
@@ -3715,15 +3785,31 @@ def figure_all_types(grid: pd.DataFrame, params, out_path: str,
         epistemic = epistemic_scales(params)
 
     n_cols = 4 if len(motors) > 5 else 3
-    figure, axes = plt.subplots(2, n_cols, figsize=(9.8, 6.4))
+    figure, axes = plt.subplots(2, n_cols, figsize=(9.8, 6.7))
     flat_axes = axes.ravel()
+
+    short_motor_titles = {
+        'PMElectricMotors': 'Permanent-magnet',
+        'PMaSynRMElectricMotors': 'Reluctance (PM-assisted)',
+        'IMandPMElectricMotors': 'Induction + PM',
+        'IMElectricMotors': 'Pure induction',
+        'EESMElectricMotors': 'Externally excited',
+        'axialFluxPMElectricMotors': 'Axial-flux',
+        'dualRotorRadialPMElectricMotors': 'Dual-rotor radial',
+    }
+    anchor_pos_map = {
+        'BMW i3 PM-SynRM': (12, -2, 'left', 'center'),
+        'Drexler IM composite': (12, -4, 'left', 'center'),
+        'YASA YM360-400': (12, 2, 'left', 'center'),
+        'DeepDrive CD 450': (16, -20, 'left', 'top'),
+    }
 
     for idx, motor in enumerate(motors):
         axis = flat_axes[idx]
         block = grid[(grid.componentKeyLevel1 == motor) &
                      (grid.voltageClass == params.scenario.base_voltage)]
         fitted = motor not in params.run.spec_composition
-        colour = USWDS_BLUE if fitted else USWDS_ORANGE
+        colour = USWDS_BLUE if fitted else USWDS_GREEN
 
         by_mat = {}
         if draws_out:
@@ -3732,6 +3818,7 @@ def figure_all_types(grid: pd.DataFrame, params, out_path: str,
                     by_mat[klass] = (by_mat.get(klass, 0.0)
                                      + arr.astype(np.float64))
 
+        y_peak = 0.0
         if by_mat:
             for fade, year in zip(fades, years):
                 yi = all_years.index(year)
@@ -3739,6 +3826,7 @@ def figure_all_types(grid: pd.DataFrame, params, out_path: str,
                             for k, arr in by_mat.items())
                 q025, q20, q50, q80, q975 = np.percentile(
                     tot_y, [2.5, 20.0, 50.0, 80.0, 97.5], axis=0)
+                y_peak = max(y_peak, float(q975.max()))
                 axis.fill_between(torque_vals, q025, q975, color=colour,
                                   alpha=0.13 * fade, lw=0)
                 if year == params.scenario.base_year:
@@ -3754,6 +3842,7 @@ def figure_all_types(grid: pd.DataFrame, params, out_path: str,
                 rows = block[block.productionYear == year]
                 total = rows.groupby('torque_nm')[['meanValue', 'p025',
                                                    'p975']].sum()
+                y_peak = max(y_peak, float(total.p975.max()))
                 axis.fill_between(total.index, total.p025, total.p975,
                                   color=colour, alpha=0.13 * fade, lw=0)
                 axis.plot(total.index, total.meanValue, lw=2.0, color=colour,
@@ -3771,49 +3860,47 @@ def figure_all_types(grid: pd.DataFrame, params, out_path: str,
                 anchor_t = float(anchor.torque_shaft)
                 anchor_m = float(anchor.mass_kg)
                 if anchor_t <= torque_vals[-1]:
-                    axis.plot([anchor_t], [anchor_m], marker='*', ms=10,
+                    axis.plot([anchor_t], [anchor_m], marker='*', ms=9.5,
                               color=USWDS_VERMILION, mec='white', mew=0.8,
-                              zorder=9)
-                    axis.annotate(f'{anchor_name}\n({anchor_m:.0f} kg)',
-                                  xy=(anchor_t, anchor_m), xytext=(4, 8),
-                                  textcoords='offset points', fontsize=7.5,
-                                  color=USWDS_VERMILION)
+                              ls='none', zorder=9)
+                    short_a = (anchor_name
+                               .replace('BMW i3 PM-SynRM', 'BMW i3')
+                               .replace('Drexler IM composite', 'Drexler')
+                               .replace('YASA YM360-400', 'YASA YM360')
+                               .replace('DeepDrive CD 450', 'CD 450'))
+                    dx, dy, ha, va = anchor_pos_map.get(anchor_name, (10, -14, 'left', 'top'))
+                    axis.annotate(f'{short_a}\n({anchor_m:.0f} kg)',
+                                  xy=(anchor_t, anchor_m),
+                                  xytext=(dx, dy), textcoords='offset points',
+                                  ha=ha, va=va, fontsize=8.0, color=INK)
 
-        base_rows = block[block.productionYear == params.scenario.base_year]
-        count = int(base_rows.n_segments.max()) if 'n_segments' in base_rows else 0
-        source = (f'{count} segments' if fitted else 'Teardown / sheet')
-        if fitted and count < params.run.min_segments_for_slope:
-            source = f'{count} seg., borrowed'
-        axis.set_title(f'{MOTOR_LABEL.get(motor, motor)}\n{source} (±{width:.0%})',
-                       fontsize=9.5, weight='normal')
-        axis.set_xlabel('Vehicle torque (Nm)', fontsize=8.8)
+        axis.set_title(f'{short_motor_titles.get(motor, motor)}\n(±{width:.0%})',
+                       fontsize=11.0, weight='normal', pad=6)
+        axis.set_xlabel('Torque (Nm)', fontsize=9.2)
         if idx % n_cols == 0:
-            axis.set_ylabel('Total mass per vehicle (kg)', fontsize=8.8)
-        axis.set_ylim(bottom=0)
+            axis.set_ylabel('Total mass (kg)', fontsize=9.2)
+        axis.set_ylim(0, max(y_peak * 1.18, 50.0))
+        axis.xaxis.set_major_formatter(_swiss_formatter())
 
     for extra_idx in range(len(motors), len(flat_axes)):
         flat_axes[extra_idx].axis('off')
     legend_ax = flat_axes[len(motors)]
-    from matplotlib.lines import Line2D
     handles = [
-        Line2D([0], [0], color=USWDS_BLUE, lw=2.2, label='Segment regression (2020)'),
+        Line2D([0], [0], color=USWDS_BLUE, lw=2.0, label='Segment fit (2020)'),
         Line2D([0], [0], color=USWDS_BLUE, lw=2.0, alpha=0.58, label='2045 projection'),
         Line2D([0], [0], color=USWDS_BLUE, lw=2.0, alpha=0.32, label='2070 projection'),
-        Line2D([0], [0], color=USWDS_ORANGE, lw=2.2, label='Teardown / sheet anchor (2020)'),
+        Line2D([0], [0], color=USWDS_GREEN, lw=2.0, label='Anchor model (2020)'),
         Line2D([0], [0], marker='*', color='w', markerfacecolor=USWDS_VERMILION,
-               markersize=10, label='Published anchor mass'),
+               ls='none', markersize=10, label='Anchor datasheet'),
+        Patch(facecolor=USWDS_BLUE, alpha=0.16, edgecolor='none', label='95% and 60% bands'),
     ]
-    legend_ax.legend(handles=handles, loc='center', frameon=False, fontsize=8.4)
-    legend_ax.text(0.5, 0.08,
-                   'All bands are true 95% and 60% quantiles\n'
-                   'of 200,000 full-epistemic draws.',
-                   ha='center', va='center', transform=legend_ax.transAxes,
-                   fontsize=8.0, color=USWDS_SLATE)
+    legend_ax.legend(handles=handles, loc='center', frameon=False, fontsize=9.0,
+                     labelspacing=0.6)
 
     figure.suptitle(
         f'Total mass per vehicle against torque for all {len(motors)} traction-motor categories (400 V)',
-        fontsize=11.5, weight='normal', y=0.98)
-    figure.tight_layout(rect=(0, 0.0, 1, 0.94))
+        fontsize=11.5, weight='normal', y=0.985)
+    figure.tight_layout(rect=(0, 0.0, 1, 0.94), h_pad=1.6, w_pad=1.2)
     figure.savefig(out_path, dpi=200)
     plt.close(figure)
     return out_path

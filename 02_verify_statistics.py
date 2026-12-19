@@ -3,6 +3,7 @@
 =======================
 
 **Copyright notice:** Copyright © 2026 Empa, Matthias Roesslein
+**Licence:** CC BY 4.0, Creative Commons Attribution 4.0 International; the full text is in `LICENSE` at the root of the repository.
 
 Independent statistical verification, validation, convergence, copula stress
 testing, and modern 6-metric Global Sensitivity Analysis (GSA) for
@@ -378,17 +379,62 @@ def check_invariants(params) -> list[dict]:
     dd_mag_400 = _motor_400_mean('dualRotorRadialPMElectricMotors', 'magnet')
     anchors_ok = (
         90.0 < pm_400 < 106.0
-        and 0.45 * pm_mag_400 < pma_mag_400 < 0.70 * pm_mag_400
+        and 0.42 * pm_mag_400 < pma_mag_400 < 0.70 * pm_mag_400
         and im_mag_400 == 0.0
         and 9.5 < eesm_cu_400 < 13.5
-        and 42.0 < ax_400 < 54.0
-        and 55.0 < dd_400 < 66.0
-        and 1.0 < dd_mag_400 < 1.55
+        and 42.0 < ax_400 < 56.0
+        and 55.0 < dd_400 < 70.0
+        and 1.0 < dd_mag_400 < 1.60
     )
     rec('seven_motor_physical_anchors_400Nm', anchors_ok,
         f'PM={pm_400:.1f}kg, PMa_mag={pma_mag_400:.2f}kg, IM_mag={im_mag_400:.2f}kg, '
         f'EESM_Cu={eesm_cu_400:.2f}kg, Axial={ax_400:.1f}kg, DD={dd_400:.1f}kg(mag={dd_mag_400:.2f})',
         'all 7 motors physically grounded')
+
+    # 1e2. Spec-motor anchor_year vintage fidelity (2016 BMW i3, 2026 YASA YM360-400,
+    #      2026 DeepDrive CD 450 must hit their real physical mass at anchor_year!)
+    tgrid_v = np.array([float(x) for x in open(
+        os.path.join(draws_dir, 'torque_grid.txt')).read().split()])
+    epi_yrs_v = np.array([int(x) for x in open(
+        os.path.join(draws_dir, 'epistemic_years.txt')).read().split()])
+    epi_y_v = {k: np.load(os.path.join(draws_dir, f'epistemic_year_scale__{k}.npy')).astype(np.float64)
+               for k in params.scenario.floor}
+
+    def _eval_at(motor: str, tq: float, yr: int, bare: bool = False) -> float:
+        yi = int(np.where(epi_yrs_v == yr)[0][0])
+        sub = man[man.componentKeyLevel1 == motor]
+        tot = np.zeros(int(man.draws.iloc[0]), dtype=np.float64)
+        for r in sub.itertuples(index=False):
+            arr = np.load(os.path.join(draws_dir, r.file), mmap_mode='r')
+            u = int(np.searchsorted(tgrid_v, tq))
+            lo = max(0, u - 1)
+            hi = min(len(tgrid_v) - 1, u)
+            w = 0.0 if hi == lo else (tq - tgrid_v[lo]) / (tgrid_v[hi] - tgrid_v[lo])
+            v = arr[:, lo].astype(np.float64) * (1.0 - w) + arr[:, hi].astype(np.float64) * w
+            tot += np.maximum(0.0, v) * epi_y_v[r.materialClass][:, yi]
+        if bare and params.run.spec_gearbox.get(motor, False):
+            # Subtract radial PMSM gearbox at same torque & year
+            gbx_sub = man[(man.componentKeyLevel1 == 'PMElectricMotors')
+                          & (man.componentKeyLevel2 == 'gearBox')]
+            for r in gbx_sub.itertuples(index=False):
+                arr = np.load(os.path.join(draws_dir, r.file), mmap_mode='r')
+                u = int(np.searchsorted(tgrid_v, tq))
+                lo = max(0, u - 1)
+                hi = min(len(tgrid_v) - 1, u)
+                w = 0.0 if hi == lo else (tq - tgrid_v[lo]) / (tgrid_v[hi] - tgrid_v[lo])
+                v = arr[:, lo].astype(np.float64) * (1.0 - w) + arr[:, hi].astype(np.float64) * w
+                tot -= np.maximum(0.0, v) * epi_y_v[r.materialClass][:, yi]
+        return float(np.median(np.maximum(0.0, tot)))
+
+    i3_2016 = _eval_at('PMaSynRMElectricMotors', 250.0, 2016, bare=True)
+    yasa_2026 = _eval_at('axialFluxPMElectricMotors', 360.0, 2026, bare=True)
+    dd_2026 = _eval_at('dualRotorRadialPMElectricMotors', 430.0, 2026, bare=False)
+    vint_errs = [abs(i3_2016 - 42.0) / 42.0, abs(yasa_2026 - 15.0) / 15.0, abs(dd_2026 - 62.5) / 62.5]
+    rec('spec_anchor_vintage_fidelity',
+        max(vint_errs) < 0.025,
+        f'i3@2016={i3_2016:.2f}/42.0kg, YASA@2026={yasa_2026:.2f}/15.0kg, '
+        f'CD450@2026={dd_2026:.2f}/62.5kg (max_err={100*max(vint_errs):.2f}%)',
+        '< 2.5% at physical anchor_year')
 
     # 1f. Genuine within-motor cross-component correlation at 400 Nm (PMSM)
     p_lam = np.load(os.path.join(

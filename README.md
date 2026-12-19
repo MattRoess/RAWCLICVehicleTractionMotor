@@ -11,13 +11,18 @@ electronics), and it feeds
 
 **Start with `documentation/HANDOVER.md`** -- what this stands on, what was
 corrected and why, and what is still open. `documentation/METHODOLOGY.md` is
-the long form.
+the long form, `GEMINI.md` carries the standing project verification and figure
+standards, `documentation/gemini/APPENDIX_TRACTION_MOTOR_COMPOSITION.md` is the
+publication-ready BEV paper appendix chapter,
+`documentation/gemini/CRITICAL_REVIEW_AND_SENSITIVITY_REPORT.md` holds the full
+multi-model review and Trust Scorecard, and
+`documentation/gemini/VERIFICATION.md` logs every verification run.
 
 ---
 
 ## Running it
 
-Three stages, in order. No arguments, and not by oversight: **every setting is in
+Four stages, in order. No arguments, and not by oversight: **every setting is in
 `src/params_schema.py`**, so a switch that only exists on a command line is a
 switch the person running this never sees.
 
@@ -25,22 +30,36 @@ switch the person running this never sees.
 ./.venv/bin/python 00_parameters.py
 ./.venv/bin/python 01_composition.py
 ./.venv/bin/python 02_verify_statistics.py
+./.venv/bin/python 03_model_comparison_and_sensitivity.py
 ```
 
-`00_parameters.py` validates the settings and regenerates `params.xlsx` and
+`00_parameters.py` validates the settings (`55` parameters across `7` orthogonal
+motor categories) and regenerates `params.xlsx` and
 `documentation/PARAMETER_REFERENCE.md` from them. Both are OUTPUTS -- editing
 either changes nothing, because nothing reads them.
 
 `01_composition.py` is the production stage: read the sources, audit them,
 verify the stator reading, correct what is established, audit again, run the
-200,000-draw Monte Carlo regression and magnet-element layer, and write the
-datasets, draws, and figures.
+`200'000`-draw factored epistemic + aleatory Monte Carlo regression and
+stoichiometric grain-boundary-diffusion (GBD) magnet-element layer, and write
+the datasets, draws, and core figures (`01`--`09`).
 
-`02_verify_statistics.py` runs independent verification & validation: physical
-conservation invariants, primitive sampler PIT/Anderson-Darling/Cramer-von
-Mises/Wasserstein-1 checks, multi-stream `PCG64DXSM` PRNG independence, MCSE
-and split-half convergence, copula tail-dependence stress tests, and 6-metric
-Global Sensitivity Analysis.
+`02_verify_statistics.py` runs `43` independent verification & validation
+checks: physical conservation invariants, `anchor_year` spec vintage fidelity,
+factored epistemic reconstruction fidelity, primitive sampler PIT /
+Anderson-Darling / Cramér-von Mises / Wasserstein-1 / TOST checks, multi-stream
+`PCG64DXSM` PRNG independence, MCSE and split-half convergence, copula
+tail-dependence stress tests, RQMC cross-check, and 6-metric Global Sensitivity
+Analysis.
+
+`03_model_comparison_and_sensitivity.py` runs the `7`-model structural
+comparison (`M0`--`M6`, including the RWTH Aachen 2026-calibrated two-regime
+S-curve `M6`), `12`-motor out-of-sample physical teardown validation
+(`2012`--`2026`), `7` boundary and disruption sensitivities (`S1`--`S7`,
+including Terbium-rich GBD `S7`), unified `6`-metric GSA with exact Shapley
+decomposition, the deterministic `TRUST_QUALIFICATION_SCALE.md v1.0` scorecard,
+and the `3` `FigureTests v0.13.0` (`0`-fault) analytical prototype figures
+(`10`--`12`).
 
 ### What it writes, into `data/`
 
@@ -55,26 +74,34 @@ model and holds nothing else:
 
 | file | |
 |---|---|
-| `TractionMotor_for_stockandflow.xlsx` | what `04_03_tractionmotors.py` reads: **62,403 rows** on `Consolidated data` (61 annual years 2010-2070), **132 rows** on `Magnet elements`, plus `corrections` and `findings` |
+| `TractionMotor_for_stockandflow.xlsx` | what `04_03_tractionmotors.py` reads: **`82'533` rows** on `Consolidated data` (`7` motor categories, `61` annual years `2010`--`2070`), **`165` rows** on `Magnet elements` (`5` magnet-bearing categories × `3` grades × `11` elements), plus `corrections` and `findings` |
 | `TractionMotor_for_stockandflow.csv` | the same `Consolidated data` table, as CSV |
-| `draws/` | the 200,000 simulations: **31** `float32` `(200000, 12)` mass draw arrays, **12** magnet-element chemistry arrays (4 magnet-bearing types x SH/UH/EH grades), `torque_grid.txt`, `draw_scales.csv`, and `draws_manifest.csv` |
+| `draws/` | the `200'000` simulations (`69` `.npy` arrays, `833 MiB`): **`41`** `float32` `(200000, 12)` base-year mass draw arrays, **`15`** magnet-element fraction arrays (`5` magnet-bearing categories × `SH`/`UH`/`EH`), **`13`** factored epistemic propagation arrays (`year_scale` × `5`, `voltage_copper`, `gbd_adoption`, `magnet_chem` bulk/GBD × `6`), plus `torque_grid.txt`, `draw_scales.csv`, `epistemic_manifest.csv`, and `draws_manifest.csv` |
 
 Into `data/composition/`, for this project's own use:
 
 | file | |
 |---|---|
-| `TractionMotor_composition_by_torque.csv` | **the material deliverable.** 68,076 rows, no segment dimension |
-| `TractionMotor_composition_trajectory.csv` | by segment, 62,586 rows |
-| `TractionMotor_composition.xlsx` | current composition, 8 sheets, house schema |
-| `TractionMotor_magnet_elements.csv` | magnet `e-m` shares across SH/UH/EH grades (132 rows) |
-| `TractionMotor_element_mass_by_torque.csv` | magnet element masses in kg/vehicle (289,872 rows) |
-| `TractionMotor_heavy_rare_earth_scenarios.csv` | Dy and Tb across SH/UH/EH grades (288 rows) |
-| `TractionMotor_element_checks.csv` | iron-balance reconciliation (12 rows) |
-| `composition_audit.csv` | every finding, before and after correction |
-| `statistical_verification_summary.csv` | 37-check V&V summary written by `02_verify_statistics.py` |
-| `global_sensitivity_2050.csv` | 6-metric Global Sensitivity Analysis table written by `02_verify_statistics.py` |
+| `TractionMotor_composition_by_torque.csv` | **the material deliverable.** `90'036` rows, no segment dimension |
+| `TractionMotor_composition_trajectory.csv` | by segment, `62'586` rows |
+| `TractionMotor_composition.xlsx` | current composition, `8` sheets, house schema |
+| `TractionMotor_magnet_elements.csv` | magnet `e-m` shares across `SH`/`UH`/`EH` grades (`165` rows) |
+| `TractionMotor_element_mass_by_torque.csv` | magnet element masses in kg/vehicle (`362'340` rows) |
+| `TractionMotor_heavy_rare_earth_scenarios.csv` | `Dy` and `Tb` across `SH`/`UH`/`EH` grades (`360` rows) |
+| `TractionMotor_element_checks.csv` | iron-balance reconciliation (`15` rows) |
+| `composition_audit.csv` | every finding, before and after correction (`0` blocking) |
+| `statistical_verification_summary.csv` | `43`-check independent V&V summary written by `02_verify_statistics.py` |
+| `global_sensitivity_2050.csv` | `6`-metric Global Sensitivity Analysis table written by `02_verify_statistics.py` |
+| `03_model_comparison.csv` | `7`-model (`M0`--`M6`) structural comparison written by `03_model_comparison_and_sensitivity.py` |
+| `03_before_vs_after.csv` | `M0` legacy vs. `M5` upgraded impact summary |
+| `03_disruption_sensitivities.csv` | `7` boundary and disruption sensitivities (`S1`--`S7`) |
+| `03_out_of_sample_validation.csv` | `12`-motor physical teardown validation (`2012`--`2026`) |
+| `03_structural_gsa.csv` | unified `6`-metric GSA & exact Shapley decomposition (`2050`) |
+| `03_trust_scorecard.csv` | deterministic `TRUST_QUALIFICATION_SCALE.md v1.0` layer scorecard |
 
-Plus **nine** figures in `figures/` (`01_material_efficiency.png` through `09_magnet_grade_scenarios.png`).
+Plus **twelve** figures in `figures/` (`01_material_efficiency.png` through
+`09_magnet_grade_scenarios.png` from Stage `01`, and `10_prototype_multimodel_validation.png`
+through `12_prototype_before_after_epistemic.png` from Stage `03`).
 
 `RAWCLICStockAndFlow` is pointed at `data/consolidated/` through
 `params.materials.traction_composition_dir` and reads the workbook where it

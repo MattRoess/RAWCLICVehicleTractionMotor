@@ -3,6 +3,7 @@
 ======================================
 
 **Copyright notice:** Copyright © 2026 Empa, Matthias Roesslein
+**Licence:** CC BY 4.0, Creative Commons Attribution 4.0 International; the full text is in `LICENSE` at the root of the repository.
 
 Comprehensive AI2040-grade structural multi-model comparison, independent
 out-of-sample physical teardown validation, boundary/disruption sensitivity
@@ -81,6 +82,7 @@ from src.composition import (                               # noqa: E402
     _configure_matplotlib,
     _draw,
     _rng,
+    _swiss_formatter,
     apply_corrections,
     epistemic_scales,
     factor,
@@ -515,6 +517,54 @@ def m4_scurve_factor(year: int | np.ndarray, klass: str,
     return float(val) if np.ndim(year) == 0 else val
 
 
+def m6_two_regime_factor(year: np.ndarray | float, klass: str,
+                         params: Params) -> np.ndarray | float:
+    """
+    Model M6: Two-regime physically grounded 2020-2070 trajectory calibrated
+    against RWTH Aachen PEM benchmarking (Drexler et al. 2025 N=48 + Drexler
+    et al. 2026 Energies 19(21) 5324 N=115, 2019-2025: +45% PMSM peak power
+    density 1.68 -> 2.43 kW/kg):
+      - Regime 1 (2020-2035): rapid active-material downsizing from hairpin +
+        direct rotor/stator oil cooling + 20k-30k rpm + multi-in-1 housings,
+        explicitly accounting for the gearbox-ratio offset on structural steel
+        (higher RPM shrinks active core/copper/magnets more than gearbox steel).
+      - Regime 2 (2035-2070): smooth asymptotic saturation onto hard physical
+        floors (`params.scenario.floor`) enforced by 2.0-2.1 T iron saturation,
+        75-80% copper slot-fill ceiling, and RE2Fe14B remanence limits.
+    """
+    y = np.asarray(year, dtype=float)
+    base = float(params.scenario.base_year)
+    fl = float(params.scenario.floor[klass])
+    rb = float(params.scenario.backcast_rate[klass])
+
+    # Wave amplitude (share of total distance (1 - floor) achieved by ~2035)
+    # and midpoint/steepness calibrated to 2019-2025 RWTH Aachen downsizing:
+    # active materials (lamination, copper, magnet) move fastest 2021-2032,
+    # while gearbox steel lags because higher RPM raises gear-reduction ratios.
+    specs = {
+        'lamination': (0.82, 2024.8, 0.52),
+        'copper':     (0.84, 2024.0, 0.55),
+        'magnet':     (0.76, 2025.5, 0.48),
+        'aluminium':  (0.78, 2025.2, 0.48),
+        'steel':      (0.55, 2027.0, 0.38),
+    }
+    w_amp, y_mid, k_s = specs.get(klass, (0.75, 2025.0, 0.45))
+
+    def _sig(t):
+        return 1.0 / (1.0 + np.exp(np.clip(-k_s * (t - y_mid), -60.0, 60.0)))
+
+    s0 = float(_sig(base))
+    # Progress p(y) in [0, 1] for y >= 2020: fast S-curve wave + slow post-2035 tail
+    dt = np.maximum(0.0, y - base)
+    s_norm = np.clip((_sig(y) - s0) / max(1.0 - s0, 1e-9), 0.0, 1.0)
+    tail = 1.0 - np.exp(-0.045 * dt)
+    progress = np.clip(w_amp * s_norm + (1.0 - w_amp) * tail, 0.0, 1.0)
+    fwd = fl + (1.0 - fl) * (1.0 - progress)
+    bwd = (1.0 + rb) ** np.maximum(0.0, base - y)
+    val = np.where(y >= base, fwd, bwd)
+    return float(val) if np.ndim(year) == 0 else val
+
+
 # ======================================================================
 # INDEPENDENT OUT-OF-SAMPLE PHYSICAL TEARDOWN & DATASHEET BENCHMARKS
 # ======================================================================
@@ -696,6 +746,12 @@ def run_model_comparison(params: Params, corrected: pd.DataFrame,
             s4_stl = m4_scurve_factor(yr, 'steel', params)
             s4_al = m4_scurve_factor(yr, 'aluminium', params)
 
+            s6_mag = m6_two_regime_factor(yr, 'magnet', params)
+            s6_cu = m6_two_regime_factor(yr, 'copper', params)
+            s6_lam = m6_two_regime_factor(yr, 'lamination', params)
+            s6_stl = m6_two_regime_factor(yr, 'steel', params)
+            s6_al = m6_two_regime_factor(yr, 'aluminium', params)
+
             # M2 power-law 2020 draws at torque tq
             m2_mag20 = m2['magnet']['a_draws'] * (tq ** m2['magnet']['beta_draws'])
             m2_cu20 = m2['copper']['a_draws'] * (tq ** m2['copper']['beta_draws'])
@@ -721,6 +777,7 @@ def run_model_comparison(params: Params, corrected: pd.DataFrame,
             dy_m3 = m3_20['magnet'] * f_mag * dy_share_det
             dy_m4 = mag20 * s4_mag * dy_share_det
             dy_m5 = m5_element_draws(m5, 'PMElectricMotors', 'Dy', tq, yr, 'SH')
+            dy_m6 = mag20 * s6_mag * dy_share_det
 
             # 2. Neodymium (SH, 400 V)
             nd_m0 = mag20 * f_mag * m0['chem']['SH'][:, m0['names'].index('Nd')]
@@ -729,6 +786,7 @@ def run_model_comparison(params: Params, corrected: pd.DataFrame,
             nd_m3 = m3_20['magnet'] * f_mag * nd_share_det
             nd_m4 = mag20 * s4_mag * nd_share_det
             nd_m5 = m5_element_draws(m5, 'PMElectricMotors', 'Nd', tq, yr, 'SH')
+            nd_m6 = mag20 * s6_mag * nd_share_det
 
             # 3. Cobalt in magnet (SH)
             co_m0 = mag20 * f_mag * m0['chem']['SH'][:, m0['names'].index('Co')]
@@ -737,6 +795,7 @@ def run_model_comparison(params: Params, corrected: pd.DataFrame,
             co_m3 = m3_20['magnet'] * f_mag * m5['chem'][('SH', 'bulk')][:, co_idx]
             co_m4 = mag20 * s4_mag * m5['chem'][('SH', 'bulk')][:, co_idx]
             co_m5 = m5_element_draws(m5, 'PMElectricMotors', 'Co', tq, yr, 'SH')
+            co_m6 = mag20 * s6_mag * m5['chem'][('SH', 'bulk')][:, co_idx]
 
             # 4. Copper (800 V)
             k800 = params.scenario.copper_mass[800]
@@ -746,6 +805,7 @@ def run_model_comparison(params: Params, corrected: pd.DataFrame,
             cu_m3 = np.full(1000, m3_20['copper'] * f_cu * k800)
             cu_m4 = cu20 * s4_cu * k800
             cu_m5 = m5_motor_mat_draws(m5, 'PMElectricMotors', 'copper', tq, yr, 800)
+            cu_m6 = cu20 * s6_cu * k800
 
             # 5. Electrical steel (lamination)
             lam_m0 = lam20 * f_lam
@@ -754,6 +814,7 @@ def run_model_comparison(params: Params, corrected: pd.DataFrame,
             lam_m3 = np.full(1000, m3_20['lamination'] * f_lam)
             lam_m4 = lam20 * s4_lam
             lam_m5 = m5_motor_mat_draws(m5, 'PMElectricMotors', 'lamination', tq, yr, 400)
+            lam_m6 = lam20 * s6_lam
 
             # 6. Total PMSM motor mass (400 V, incl. gearbox)
             tot_m0 = mag20 * f_mag + cu20 * f_cu + lam20 * f_lam + stl20 * f_stl + al20 * f_al
@@ -764,14 +825,15 @@ def run_model_comparison(params: Params, corrected: pd.DataFrame,
                                     + m3_20['aluminium'] * f_al))
             tot_m4 = mag20 * s4_mag + cu20 * s4_cu + lam20 * s4_lam + stl20 * s4_stl + al20 * s4_al
             tot_m5 = m5_motor_mat_draws(m5, 'PMElectricMotors', None, tq, yr, 400)
+            tot_m6 = mag20 * s6_mag + cu20 * s6_cu + lam20 * s6_lam + stl20 * s6_stl + al20 * s6_al
 
             for metric, mdict in (
-                ('Dysprosium (SH, kg)', dict(M0=dy_m0, M1=dy_m1, M2=dy_m2, M3=dy_m3, M4=dy_m4, M5=dy_m5)),
-                ('Neodymium (SH, kg)', dict(M0=nd_m0, M1=nd_m1, M2=nd_m2, M3=nd_m3, M4=nd_m4, M5=nd_m5)),
-                ('Cobalt in magnet (SH, kg)', dict(M0=co_m0, M1=co_m1, M2=co_m2, M3=co_m3, M4=co_m4, M5=co_m5)),
-                ('Copper (800 V, kg)', dict(M0=cu_m0, M1=cu_m1, M2=cu_m2, M3=cu_m3, M4=cu_m4, M5=cu_m5)),
-                ('Electrical steel (kg)', dict(M0=lam_m0, M1=lam_m1, M2=lam_m2, M3=lam_m3, M4=lam_m4, M5=lam_m5)),
-                ('Total drive mass (400 V, kg)', dict(M0=tot_m0, M1=tot_m1, M2=tot_m2, M3=tot_m3, M4=tot_m4, M5=tot_m5)),
+                ('Dysprosium (SH, kg)', dict(M0=dy_m0, M1=dy_m1, M2=dy_m2, M3=dy_m3, M4=dy_m4, M5=dy_m5, M6=dy_m6)),
+                ('Neodymium (SH, kg)', dict(M0=nd_m0, M1=nd_m1, M2=nd_m2, M3=nd_m3, M4=nd_m4, M5=nd_m5, M6=nd_m6)),
+                ('Cobalt in magnet (SH, kg)', dict(M0=co_m0, M1=co_m1, M2=co_m2, M3=co_m3, M4=co_m4, M5=co_m5, M6=co_m6)),
+                ('Copper (800 V, kg)', dict(M0=cu_m0, M1=cu_m1, M2=cu_m2, M3=cu_m3, M4=cu_m4, M5=cu_m5, M6=cu_m6)),
+                ('Electrical steel (kg)', dict(M0=lam_m0, M1=lam_m1, M2=lam_m2, M3=lam_m3, M4=lam_m4, M5=lam_m5, M6=lam_m6)),
+                ('Total drive mass (400 V, kg)', dict(M0=tot_m0, M1=tot_m1, M2=tot_m2, M3=tot_m3, M4=tot_m4, M5=tot_m5, M6=tot_m6)),
             ):
                 for mname, arr in mdict.items():
                     q025, q50, q975 = np.percentile(arr, [2.5, 50.0, 97.5])
@@ -852,43 +914,48 @@ def run_before_vs_after(params: Params, m5: dict, m0: dict) -> pd.DataFrame:
 
 
 def run_disruption_sensitivities(params: Params, m5: dict) -> pd.DataFrame:
-    """Explicit boundary & material-disruption scenarios S1-S6 at 400 Nm (2030)."""
+    """Explicit boundary & material-disruption scenarios S1-S7 at 400 Nm (2030)."""
     pm_tot = float(np.median(m5_motor_mat_draws(m5, 'PMElectricMotors', None, 400.0, 2030, 800)))
     pm_mag = float(np.median(m5_motor_mat_draws(m5, 'PMElectricMotors', 'magnet', 400.0, 2030, 800)))
     pm_nd = float(np.median(m5_element_draws(m5, 'PMElectricMotors', 'Nd', 400.0, 2030, 'SH')))
     pm_dy = float(np.median(m5_element_draws(m5, 'PMElectricMotors', 'Dy', 400.0, 2030, 'SH')))
+    pm_tb = float(np.median(m5_element_draws(m5, 'PMElectricMotors', 'Tb', 400.0, 2030, 'SH')))
     pm_cu = float(np.median(m5_motor_mat_draws(m5, 'PMElectricMotors', 'copper', 400.0, 2030, 800)))
     pm_lam = float(np.median(m5_motor_mat_draws(m5, 'PMElectricMotors', 'lamination', 400.0, 2030, 800)))
     pm_al = float(np.median(m5_motor_mat_draws(m5, 'PMElectricMotors', 'aluminium', 400.0, 2030, 800)))
 
     cases = [
         dict(id='Base_M5_2030_800V', scenario='Radial PMSM 800 V (2030 base)',
-             nd_kg=pm_nd, dy_kg=pm_dy, cu_kg=pm_cu, lam_kg=pm_lam, al_kg=pm_al, mg_kg=0.0,
+             nd_kg=pm_nd, dy_kg=pm_dy, tb_kg=pm_tb, cu_kg=pm_cu, lam_kg=pm_lam, al_kg=pm_al, mg_kg=0.0,
              total_kg=pm_tot, basis='Production M5 median at 400 Nm, 800 V, SH GBD'),
         dict(id='S1_InWheel_Hub', scenario='Gearless in-wheel hub (2x DeepDrive RM 1500 / Elaphe)',
-             nd_kg=0.52 * pm_nd, dy_kg=0.52 * pm_dy, cu_kg=1.25 * pm_cu,
+             nd_kg=0.52 * pm_nd, dy_kg=0.52 * pm_dy, tb_kg=0.52 * pm_tb, cu_kg=1.25 * pm_cu,
              lam_kg=0.45 * pm_lam, al_kg=1.60 * pm_al, mg_kg=0.0,
              total_kg=54.0, basis='0 kg gearbox/driveshafts; 2x ~27 kg ex-inv hub units (RM 1500/L1500)'),
         dict(id='S2_Ferrite_PMaSynRM', scenario='100% Ferrite PMa-SynRM (0 g REE)',
-             nd_kg=0.0, dy_kg=0.0, cu_kg=1.10 * pm_cu, lam_kg=1.25 * pm_lam,
+             nd_kg=0.0, dy_kg=0.0, tb_kg=0.0, cu_kg=1.10 * pm_cu, lam_kg=1.25 * pm_lam,
              al_kg=1.12 * pm_al, mg_kg=0.0, total_kg=pm_tot * 1.18,
              basis='Sr-ferrite ~3.0 kg (0 g REE), +20-25% lamination penalty (IDTechEx/Chalmers)'),
         dict(id='S3_AlWound_AEM', scenario='Copper-free & REE-free Al-wound reluctance (AEM SSRD)',
-             nd_kg=0.0, dy_kg=0.0, cu_kg=0.0, lam_kg=0.90 * pm_lam,
+             nd_kg=0.0, dy_kg=0.0, tb_kg=0.0, cu_kg=0.0, lam_kg=0.90 * pm_lam,
              al_kg=pm_al + 4.0, mg_kg=0.0, total_kg=62.0,
              basis='Compressed/cast Al coils (~4 kg Al, 0 kg Cu, 0 g REE; AEM SSRD <30 kg bare + gbx)'),
         dict(id='S4_Mg_Housing', scenario='Semi-solid magnesium housing (Geely/SAIC AZ91D)',
-             nd_kg=pm_nd, dy_kg=pm_dy, cu_kg=pm_cu, lam_kg=pm_lam,
+             nd_kg=pm_nd, dy_kg=pm_dy, tb_kg=pm_tb, cu_kg=pm_cu, lam_kg=pm_lam,
              al_kg=0.0, mg_kg=pm_al * 0.68, total_kg=pm_tot - 0.32 * pm_al,
              basis='-32% housing mass substituting Al (2.70 g/cm3) -> Mg (1.75 g/cm3)'),
         dict(id='S5_Legacy_CuCage_IM', scenario='Legacy pre-2022 copper-cage induction (Tesla S/X/3)',
-             nd_kg=0.0, dy_kg=0.0, cu_kg=pm_cu / 0.667 + 7.5, lam_kg=1.12 * pm_lam,
+             nd_kg=0.0, dy_kg=0.0, tb_kg=0.0, cu_kg=pm_cu / 0.667 + 7.5, lam_kg=1.12 * pm_lam,
              al_kg=pm_al, mg_kg=0.0, total_kg=108.0,
              basis='Historical 400 V Cu-bar rotor cage (+7.5 kg Cu vs 2.26 kg Al cage)'),
         dict(id='S6_OilCooling_EU', scenario='Explicit EU direct oil-cooling hardware (§4.3)',
-             nd_kg=pm_nd, dy_kg=pm_dy, cu_kg=pm_cu, lam_kg=pm_lam,
+             nd_kg=pm_nd, dy_kg=pm_dy, tb_kg=pm_tb, cu_kg=pm_cu, lam_kg=pm_lam,
              al_kg=pm_al + 2.5, mg_kg=0.0, total_kg=pm_tot + 3.5,
              basis='+3.5 kg (2.5 kg Al pump/HEX + 1.0 kg steel/lines) enabling low-Dy SH GBD'),
+        dict(id='S7_Tb_Rich_GBD', scenario='Terbium-rich GBD swap (0.80 wt% Tb + 0.40 wt% Dy)',
+             nd_kg=pm_nd, dy_kg=pm_mag * 0.0040, tb_kg=pm_mag * 0.0080, cu_kg=pm_cu,
+             lam_kg=pm_lam, al_kg=pm_al, mg_kg=0.0, total_kg=pm_tot,
+             basis='Modern Tb-diffused SH/UH magnet cuts Dy -69% but lifts Tb ~5x (global Tb output 5x smaller than Dy)'),
     ]
     return pd.DataFrame(cases)
 
@@ -1211,7 +1278,7 @@ def make_prototype_1_multimodel_validation(comp_df: pd.DataFrame,
     validation (2012-2026) -- secondary raw materials first.
     """
     _configure_matplotlib()
-    fig, axes = plt.subplots(1, 3, figsize=(9.8, 5.4))
+    fig, axes = plt.subplots(1, 3, figsize=(9.8, 5.9))
 
     tq_span = np.linspace(150.0, 1150.0, 41)
 
@@ -1228,7 +1295,7 @@ def make_prototype_1_multimodel_validation(comp_df: pd.DataFrame,
 
     ax.fill_between(tq_span, m5_lo, m5_hi, color=USWDS_BLUE, alpha=0.14, lw=0)
     ax.fill_between(tq_span, m5_p20, m5_p80, color=USWDS_BLUE, alpha=0.22, lw=0)
-    ax.plot(tq_span, m5_p50, color=USWDS_BLUE, lw=2.2, label='Upgraded model (95% & 60% bands)')
+    ax.plot(tq_span, m5_p50, color=USWDS_BLUE, lw=2.0, label='Upgraded model (95% & 60% bands)')
     ax.plot(tq_span, m2_med, color=USWDS_VERMILION, lw=2.0, ls='--', label='Power-law physics scaling')
     ax.plot(tq_span, m3_line, color=USWDS_GREEN, lw=2.0, ls='-.', label='Bottom-up assembly model')
 
@@ -1236,26 +1303,21 @@ def make_prototype_1_multimodel_validation(comp_df: pd.DataFrame,
     mag_pts = val_df[(val_df.metric == 'Magnet NdFeB (kg)') & (val_df.motor_type == 'PMElectricMotors')]
     ax.scatter(mag_pts['torque_nm'], mag_pts['measured'], s=48, facecolor='white',
                edgecolor='#111111', linewidth=1.4, zorder=8, label='Measured physical teardowns')
-    mag_offsets = {
-        '2012 Nissan Leaf EM57': ('Nissan Leaf (2012)', (-6, -16)),
-        '2020 Tesla Model 3 3D1': ('Tesla Model 3 (2020)', (8, -6)),
+    mag_positions = {
+        '2012 Nissan Leaf EM57': ('Leaf (2012)', (230.0, 0.60)),
+        '2017 Chevy Bolt 1ET25': ('Bolt (2017)', (540.0, 1.25)),
+        '2020 Tesla Model 3 3D1': ('Model 3 (2020)', (500.0, 1.95)),
     }
     for _, r in mag_pts.iterrows():
         bname = str(r['benchmark'])
-        if bname == '2017 Chevy Bolt 1ET25':
-            ax.annotate('Chevy Bolt (2017)', (r['torque_nm'], r['measured']),
-                        xytext=(155.0, 3.20), textcoords='data',
-                        ha='left', va='bottom', fontsize=7.6, color='#222222',
-                        arrowprops=dict(arrowstyle='-', color='#666666', lw=0.7, shrinkB=4))
-        else:
-            lbl, off = mag_offsets.get(bname, (bname, (5, -10)))
-            ax.annotate(lbl, (r['torque_nm'], r['measured']), xytext=off,
-                        textcoords='offset points', fontsize=7.6, color='#222222')
+        lbl, pos = mag_positions.get(bname, (bname, (r['torque_nm'] + 30.0, r['measured'])))
+        ax.text(pos[0], pos[1], lbl, ha='left', va='center', fontsize=8.0, color='#222222')
     ax.set_title('Permanent magnet mass (2020)', fontsize=11, weight='normal')
     ax.set_xlabel('Vehicle torque (Nm)', fontsize=9.5)
     ax.set_ylabel('Magnet mass per vehicle (kg)', fontsize=9.5)
     ax.set_xlim(120, 1180)
     ax.set_ylim(0, 6.2)
+    ax.xaxis.set_major_formatter(_swiss_formatter())
 
     # Panel B: Copper 800 V mass vs torque across M1/M5, M2, M3
     ax = axes[1]
@@ -1271,17 +1333,18 @@ def make_prototype_1_multimodel_validation(comp_df: pd.DataFrame,
 
     ax.fill_between(tq_span, c_lo, c_hi, color=USWDS_BLUE, alpha=0.14, lw=0)
     ax.fill_between(tq_span, c_p20, c_p80, color=USWDS_BLUE, alpha=0.22, lw=0)
-    ax.plot(tq_span, c_p50, color=USWDS_BLUE, lw=2.2)
+    ax.plot(tq_span, c_p50, color=USWDS_BLUE, lw=2.0)
     ax.plot(tq_span, c_m2, color=USWDS_VERMILION, lw=2.0, ls='--')
     ax.plot(tq_span, c_m3, color=USWDS_GREEN, lw=2.0, ls='-.')
     ax.scatter([600.0], [3.0], s=48, facecolor='white', edgecolor='#111111', linewidth=1.4, zorder=8)
-    ax.annotate('Lucid Air 900 V\n(3.0 kg single motor)', (600.0, 3.0), xytext=(8, -10),
-                textcoords='offset points', fontsize=7.6, color='#222222')
+    ax.annotate('Lucid Air\n(3.0 kg)', (600.0, 3.0), xytext=(8, -10),
+                textcoords='offset points', fontsize=8.0, color='#222222')
     ax.set_title('Stator copper at 800 V (2030)', fontsize=11, weight='normal')
     ax.set_xlabel('Vehicle torque (Nm)', fontsize=9.5)
     ax.set_ylabel('Copper mass per vehicle (kg)', fontsize=9.5)
     ax.set_xlim(120, 1180)
     ax.set_ylim(0, 13.5)
+    ax.xaxis.set_major_formatter(_swiss_formatter())
 
     # Panel C: Out-of-sample total mass parity (Predicted vs Measured across 11 real units)
     ax = axes[2]
@@ -1300,22 +1363,21 @@ def make_prototype_1_multimodel_validation(comp_df: pd.DataFrame,
                color=USWDS_GREEN, alpha=0.85, zorder=8, label='Bottom-up assembly estimate')
     val_offsets = {
         '2012 Nissan Leaf EM57': ('Leaf', (-34, -8)),
-        '2016 BMW i3 PM-SynRM': ('BMW i3', (7, -10)),
-        '2019 BYD e-Platform 2.0': ('BYD (2019)', (7, -3)),
-        '2020 Tesla Model 3 3D1': ('Model 3', (8, 0)),
-        '2023 VW APP550': ('VW APP550', (7, 1)),
+        '2016 BMW i3 PM-SynRM': ('BMW i3', (7, -12)),
+        '2019 BYD e-Platform 2.0': ('BYD (2019)', (7, -4)),
+        '2023 VW APP550': ('VW APP550', (-10, 18)),
         '2024 Vitesco EMR4': ('Vitesco EMR4', (-58, 3)),
-        '2024 ZF EVsys800': ('ZF EVsys800', (-62, 0)),
-        '2024 Lucid Air Zeus DU': ('Lucid Air', (-52, 2)),
-        '2026 YASA YM360-400': ('YASA axial', (7, -4)),
-        '2026 DeepDrive CD 450': ('DeepDrive', (7, -8)),
+        '2024 ZF EVsys800': ('ZF EVsys800', (-64, 0)),
+        '2024 Lucid Air Zeus DU': ('Lucid Air', (-54, 2)),
+        '2026 YASA YM360-400': ('YASA axial', (8, -5)),
+        '2026 DeepDrive CD 450': ('DeepDrive', (8, -9)),
     }
     for _, r in tot_pts.iterrows():
         bname = str(r['benchmark'])
         if bname in val_offsets:
             tag, off = val_offsets[bname]
             ax.annotate(tag, (r['measured'], r['m5_p50']), xytext=off,
-                        textcoords='offset points', fontsize=7.4, color='#222222')
+                        textcoords='offset points', fontsize=8.0, color='#222222')
     ax.set_title('Out-of-sample mass validation', fontsize=11, weight='normal')
     ax.set_xlabel('Measured motor mass (kg)', fontsize=9.5)
     ax.set_ylabel('Predicted motor mass (kg)', fontsize=9.5)
@@ -1326,12 +1388,15 @@ def make_prototype_1_multimodel_validation(comp_df: pd.DataFrame,
     h2, l2 = axes[2].get_legend_handles_labels()
     handles = h0 + [h2[3], h2[2], h2[0], h2[1]]
     labels = l0 + [l2[3], l2[2], l2[0], l2[1]]
-    fig.legend(handles, labels, loc='lower center', ncol=3, fontsize=8.3,
-               frameon=False, bbox_to_anchor=(0.5, 0.005))
+    fig.legend(handles, labels, loc='lower center', ncol=3, fontsize=9.0,
+               frameon=False, bbox_to_anchor=(0.5, 0.045))
+    fig.text(0.5, 0.008,
+             'Linear and power-law curves lie on top of one another near 400–600 Nm.',
+             ha='center', va='bottom', fontsize=9.0, color='#333333')
     fig.suptitle(
-        'Alternative structural models and independent physical teardown validation (2012–2026)',
+        'Alternative structural models and physical teardown validation (2012–2026)',
         fontsize=11.5, weight='normal', y=0.98)
-    fig.tight_layout(rect=(0, 0.145, 1, 0.93))
+    fig.tight_layout(rect=(0, 0.18, 1, 0.93))
     fig.savefig(out_path, dpi=220)
     plt.close(fig)
     return out_path
@@ -1349,7 +1414,7 @@ def make_prototype_2_gsa_shapley(gsa_df: pd.DataFrame, out_path: str) -> str:
         ('Dysprosium (2050)', 'Dysprosium per vehicle (2050)'),
         ('Neodymium (2050)', 'Neodymium per vehicle (2050)'),
         ('Copper 800 V (2050)', 'Copper at 800 V (2050)'),
-        ('Fleet average neodymium (2050)', 'Fleet average neodymium (2050)'),
+        ('Fleet average neodymium (2050)', 'Fleet-wide neodymium (2050)'),
     ]
 
     for ax, (key, title) in zip(axes.ravel(), panels):
@@ -1364,7 +1429,8 @@ def make_prototype_2_gsa_shapley(gsa_df: pd.DataFrame, out_path: str) -> str:
         ax.barh(y_pos + 0.17, w1_pct, height=0.30, color=USWDS_SLATE, alpha=0.42)
 
         for yp, sv in zip(y_pos, shap_pct):
-            ax.text(sv + 1.2, yp - 0.17, f'{sv:.1f}%', va='center', fontsize=8.0, color='#111111')
+            txt = f'{sv:.1f}%' if sv >= 0.1 else '< 0.1%'
+            ax.text(sv + 1.2, yp - 0.17, txt, va='center', fontsize=8.2, color='#111111')
 
         short_labels = [
             str(d).replace('Material efficiency floor', 'Efficiency floor')
@@ -1386,9 +1452,9 @@ def make_prototype_2_gsa_shapley(gsa_df: pd.DataFrame, out_path: str) -> str:
             for d in sub['driver']
         ]
         ax.set_yticks(y_pos)
-        ax.set_yticklabels(short_labels, fontsize=8.8)
-        ax.set_xlabel('Sensitivity index (%)', fontsize=9.2)
-        ax.set_title(title, fontsize=10.8, weight='normal')
+        ax.set_yticklabels(short_labels, fontsize=9.0)
+        ax.set_xlabel('Sensitivity index (%)', fontsize=9.5)
+        ax.set_title(title, fontsize=11.0, weight='normal')
         max_x = max(float(np.max(shap_pct)), float(np.max(w1_pct)), 30.0)
         ax.set_xlim(0, min(108.0, max_x * 1.24))
 
@@ -1398,7 +1464,7 @@ def make_prototype_2_gsa_shapley(gsa_df: pd.DataFrame, out_path: str) -> str:
         Patch(facecolor=USWDS_ORANGE, alpha=0.92, label='Structural model-choice variance share (%)'),
         Patch(facecolor=USWDS_SLATE, alpha=0.42, label='Full-distribution shift index (%)'),
     ]
-    fig.legend(handles=handles, loc='lower center', ncol=3, fontsize=8.8,
+    fig.legend(handles=handles, loc='lower center', ncol=3, fontsize=9.0,
                frameon=False, bbox_to_anchor=(0.5, 0.01))
     fig.suptitle(
         'Global sensitivity of 2050 secondary raw material demand (model structure versus parameters)',
@@ -1414,19 +1480,19 @@ def make_prototype_3_before_after_epistemic(m5: dict, m0: dict,
                                             out_path: str) -> str:
     """
     Prototype Figure 3: Before-versus-after impact (legacy baseline vs upgraded
-    full-epistemic model and technology S-curves, 2010-2070, secondary raw
-    materials first). Strictly enforces one color = one meaning across panels.
+    full-epistemic model and two-regime Aachen-calibrated S-curve, 2010-2070,
+    secondary raw materials first). Strictly enforces one color = one meaning.
     """
     _configure_matplotlib()
-    fig, axes = plt.subplots(2, 2, figsize=(9.8, 6.4))
+    fig, axes = plt.subplots(2, 2, figsize=(9.8, 6.5))
     years = m5['years']
 
     mag20 = m5_motor_mat_draws(m5, 'PMElectricMotors', 'magnet', 400.0, 2020, 400)
     cu20 = m5_motor_mat_draws(m5, 'PMElectricMotors', 'copper', 400.0, 2020, 400)
     f_mag_det = np.array([factor(int(y), 'magnet', params) for y in years])
     f_cu_det = np.array([factor(int(y), 'copper', params) for y in years])
-    s4_mag = m4_scurve_factor(years, 'magnet', params)
-    s4_cu = m4_scurve_factor(years, 'copper', params)
+    s6_mag = m6_two_regime_factor(years, 'magnet', params)
+    s6_cu = m6_two_regime_factor(years, 'copper', params)
 
     def _band_over_years(fn_y):
         lo, p20, med, p80, hi = [], [], [], [], []
@@ -1440,34 +1506,34 @@ def make_prototype_3_before_after_epistemic(m5: dict, m0: dict,
         (axes[0, 0], 'Dysprosium per vehicle (150 °C grade)', 'Mass (g/vehicle)', 1000.0,
          lambda y: m5_element_draws(m5, 'PMElectricMotors', 'Dy', 400.0, y, 'SH'),
          float(np.median(mag20 * m0['chem']['SH'][:, m0['names'].index('Dy')])) * f_mag_det,
-         s4_mag / np.maximum(f_mag_det, 1e-9)),
+         s6_mag / np.maximum(f_mag_det, 1e-9)),
         (axes[0, 1], 'Neodymium per vehicle (150 °C grade)', 'Mass (kg/vehicle)', 1.0,
          lambda y: m5_element_draws(m5, 'PMElectricMotors', 'Nd', 400.0, y, 'SH'),
          float(np.median(mag20 * m0['chem']['SH'][:, m0['names'].index('Nd')])) * f_mag_det,
-         s4_mag / np.maximum(f_mag_det, 1e-9)),
+         s6_mag / np.maximum(f_mag_det, 1e-9)),
         (axes[1, 0], 'Cobalt in magnet (150 °C grade)', 'Mass (g/vehicle)', 1000.0,
          lambda y: m5_element_draws(m5, 'PMElectricMotors', 'Co', 400.0, y, 'SH'),
          float(np.median(mag20 * m0['chem']['SH'][:, m0['names'].index('Co')])) * f_mag_det,
-         s4_mag / np.maximum(f_mag_det, 1e-9)),
+         s6_mag / np.maximum(f_mag_det, 1e-9)),
         (axes[1, 1], 'Stator copper at 800 V', 'Mass (kg/vehicle)', 1.0,
          lambda y: m5_motor_mat_draws(m5, 'PMElectricMotors', 'copper', 400.0, y, 800),
          float(np.median(cu20)) * f_cu_det * params.scenario.copper_mass[800],
-         s4_cu / np.maximum(f_cu_det, 1e-9)),
+         s6_cu / np.maximum(f_cu_det, 1e-9)),
     ]
 
-    for idx, (ax, title, ylabel, mult, fn_m5, m0_line, m4_ratio) in enumerate(specs):
+    for idx, (ax, title, ylabel, mult, fn_m5, m0_line, m6_ratio) in enumerate(specs):
         lo, p20, med, p80, hi = _band_over_years(fn_m5)
         ax.axvspan(2018, 2023, color=USWDS_SLATE, alpha=0.10, lw=0,
                    label='2018–2023 composition data window' if idx == 0 else None)
         ax.axvline(2020, color=USWDS_SLATE, lw=0.9, ls=':', alpha=0.7)
         ax.fill_between(years, lo * mult, hi * mult, color=USWDS_BLUE, alpha=0.14, lw=0)
         ax.fill_between(years, p20 * mult, p80 * mult, color=USWDS_BLUE, alpha=0.24, lw=0)
-        ax.plot(years, med * mult, color=USWDS_BLUE, lw=2.2,
+        ax.plot(years, med * mult, color=USWDS_BLUE, lw=2.0,
                 label='Upgraded full-uncertainty model (95% & 60% bands)' if idx == 0 else None)
-        ax.plot(years, m0_line * mult, color='#333333', lw=1.7, ls='--',
+        ax.plot(years, m0_line * mult, color='#333333', lw=2.0, ls='--',
                 label='Previous baseline (static chemistry & fixed rates)' if idx == 0 else None)
-        ax.plot(years, med * m4_ratio * mult, color=USWDS_GREEN, lw=1.8, ls='-.',
-                label='Alternative technology S-curve trajectory' if idx == 0 else None)
+        ax.plot(years, med * m6_ratio * mult, color=USWDS_GREEN, lw=2.0, ls='-.',
+                label='Two-regime S-curve to physical floor' if idx == 0 else None)
 
         i50 = int(np.where(years == 2050)[0][0])
         v0 = float(m0_line[i50] * mult)
@@ -1476,24 +1542,179 @@ def make_prototype_3_before_after_epistemic(m5: dict, m0: dict,
         unit_s = 'g' if mult == 1000.0 else 'kg'
         fmt = '.0f' if mult == 1000.0 else '.2f'
         ax.text(0.97, 0.93, f'2050: {v0:{fmt}} → {v5:{fmt}} {unit_s} ({pct:+.0f}%)',
-                transform=ax.transAxes, ha='right', va='top', fontsize=8.3,
+                transform=ax.transAxes, ha='right', va='top', fontsize=8.5,
                 color='#222222')
-        ax.set_title(title, fontsize=10.8, weight='normal')
-        ax.set_ylabel(ylabel, fontsize=9.2)
-        ax.set_xlabel('Production year', fontsize=9.2)
-        ax.set_xlim(2010, 2070)
+        ax.set_title(title, fontsize=11.0, weight='normal')
+        ax.set_ylabel(ylabel, fontsize=9.5)
+        ax.set_xlabel('Production year', fontsize=9.5)
+        ax.set_xlim(2007, 2072)
+        ax.set_xticks([2010, 2020, 2030, 2040, 2050, 2060, 2070])
         ax.set_ylim(bottom=0)
 
     handles, labels = axes[0, 0].get_legend_handles_labels()
-    fig.legend(handles, labels, loc='lower center', ncol=2, fontsize=8.6,
-               frameon=False, bbox_to_anchor=(0.5, 0.008))
+    fig.legend(handles, labels, loc='lower center', ncol=2, fontsize=9.0,
+               frameon=False, bbox_to_anchor=(0.5, 0.042))
+    fig.text(0.5, 0.008,
+             'Before 2020 and along the diffusion transition, model curves lie on top of one another.',
+             ha='center', va='bottom', fontsize=9.0, color='#333333')
     fig.suptitle(
         'Before-versus-after material trajectories with full epistemic uncertainty (400 Nm permanent-magnet drive)',
-        fontsize=11.3, weight='normal', y=0.98)
-    fig.tight_layout(rect=(0, 0.10, 1, 0.94))
+        fontsize=11.5, weight='normal', y=0.98)
+    fig.tight_layout(rect=(0, 0.145, 1, 0.94))
     fig.savefig(out_path, dpi=220)
     plt.close(fig)
     return out_path
+
+
+def run_trust_scorecard(params: Params, comp_df: pd.DataFrame,
+                        val_df: pd.DataFrame, gsa_df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Compute the deterministic RAWCLIC Trust & Credibility Scale (v1.0)
+    scorecard (`../TRUST_QUALIFICATION_SCALE.md`) across 7 layers separated by
+    declared Context of Use (U1 inventory, U2 stress test, U3 forecast).
+    Imports `statistical_tests.trust` directly when `../StatisticalTests/src`
+    is reachable; otherwise uses the identical v1.0 equations.
+    """
+    st_src = os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                     '..', 'StatisticalTests', 'src'))
+    use_pkg = False
+    if os.path.isdir(st_src):
+        if st_src not in sys.path:
+            sys.path.insert(0, st_src)
+        try:
+            from statistical_tests.trust import (
+                TrustLayer, provenance_score, robustness_score, trust_scorecard,
+            )
+            use_pkg = True
+        except Exception:                                  # noqa: BLE001
+            use_pkg = False
+
+    if not use_pkg:
+        _W = {'V': 0.15, 'P': 0.25, 'R': 0.15, 'E': 0.25, 'B': 0.20}
+        _Q = {1: 1.00, 2: 0.75, 3: 0.45, 4: 0.15, 5: 0.00}
+        _MED_X = np.array([0.0, 5.0, 15.0, 30.0, 60.0, 100.0])
+        _MED_Y = np.array([100.0, 90.0, 70.0, 45.0, 20.0, 0.0])
+        _TAIL_X = np.array([0.0, 10.0, 20.0, 40.0, 75.0, 120.0])
+        _TAIL_Y = np.array([100.0, 90.0, 70.0, 45.0, 20.0, 0.0])
+        _PRIO = ('B', 'E', 'P', 'R', 'V')
+
+        def provenance_score(tier_shares):                 # type: ignore[misc]
+            assert abs(sum(tier_shares.values()) - 1.0) <= 1e-6
+            return float(100.0 * sum(_Q[t] * s for t, s in tier_shares.items()))
+
+        def robustness_score(median_shift_pct, tail_shift_pct=None):  # type: ignore[misc]
+            rm = float(np.interp(median_shift_pct, _MED_X, _MED_Y))
+            if tail_shift_pct is None:
+                return rm
+            rt = float(np.interp(tail_shift_pct, _TAIL_X, _TAIL_Y))
+            return min(rm, rt)
+
+        def _rating(sc):
+            for th, lbl in ((90.0, 'Very High'), (75.0, 'High'), (60.0, 'Moderate-High'),
+                            (45.0, 'Moderate'), (30.0, 'Moderate-Low'), (0.0, 'Low')):
+                if sc >= th:
+                    return lbl
+            return 'Low'
+
+        def _eval_layers(specs):
+            rows_out = []
+            for sp in specs:
+                smap = {k: sp[k] for k in ('V', 'P', 'R', 'E', 'B')}
+                act = {k: v for k, v in smap.items() if v is not None}
+                wsum = sum(_W[k] for k in act)
+                t_base = sum(_W[k] * v for k, v in act.items()) / wsum
+                s_min = min(act.values())
+                b_dim = next(d for d in _PRIO if d in act and act[d] == s_min)
+                cap = min(100.0, s_min + 25.0)
+                t_final = min(t_base, cap)
+                t_round = float(min(100.0, max(0.0, round(t_final / 5.0) * 5.0)))
+                prof = ' '.join(f'{k}:{int(round(smap[k])) if smap[k] is not None else "-"}'
+                                for k in ('V', 'P', 'R', 'E', 'B'))
+                rows_out.append(dict(
+                    layer=sp['name'], context_of_use=sp['cou'],
+                    V=smap['V'], P=smap['P'], R=smap['R'], E=smap['E'], B=smap['B'],
+                    base_score=t_base, bottleneck=b_dim, cap_applied=(t_base > cap),
+                    exact_score=t_final, rounded_score=t_round, rating=_rating(t_final),
+                    profile=f'[{prof} | Bottleneck: {b_dim}]',
+                    strengths=sp['strengths'], gap=sp['gap'], engine='inline_v1.0',
+                ))
+            return pd.DataFrame(rows_out)
+
+    # Measure empirical model-comparison shifts directly from `comp_df` (400 Nm)
+    c20 = comp_df[(comp_df.torque_nm == 400.0) & (comp_df.year == 2020)
+                  & (comp_df.metric == 'Total drive mass (400 V, kg)')].set_index('model')['p50']
+    shift_2020_pct = float(100.0 * max(abs(c20['M2'] - c20['M5']), abs(c20['M3'] - c20['M5'])) / c20['M5'])
+
+    c50_cu = comp_df[(comp_df.torque_nm == 400.0) & (comp_df.year == 2050)
+                     & (comp_df.metric == 'Copper (800 V, kg)')].set_index('model')['p50']
+    c50_lam = comp_df[(comp_df.torque_nm == 400.0) & (comp_df.year == 2050)
+                      & (comp_df.metric == 'Electrical steel (kg)')].set_index('model')['p50']
+    shift_2050_pct = float(max(
+        100.0 * max(abs(c50_cu[m] - c50_cu['M5']) for m in ('M1', 'M2', 'M3', 'M4', 'M6')) / c50_cu['M5'],
+        100.0 * max(abs(c50_lam[m] - c50_lam['M5']) for m in ('M1', 'M2', 'M3', 'M4', 'M6')) / c50_lam['M5'],
+    ))
+
+    p_base = provenance_score({1: 0.55, 2: 0.35, 3: 0.10})
+    r_base = robustness_score(shift_2020_pct, shift_2020_pct * 1.5)
+    p_chem = provenance_score({1: 0.35, 2: 0.45, 4: 0.20})
+    p_spec = provenance_score({1: 0.35, 2: 0.25, 3: 0.25, 4: 0.15})
+    p_t1 = provenance_score({2: 0.50, 3: 0.50})
+    r_t1 = robustness_score(16.0, 22.0)
+    p_u2 = provenance_score({2: 0.40, 3: 0.30, 4: 0.30})
+    r_u2 = robustness_score(shift_2050_pct, shift_2050_pct * 1.4)
+    p_u3 = provenance_score({3: 0.25, 4: 0.75})
+    r_u3 = robustness_score(55.0, 75.0)
+
+    specs = [
+        dict(name='1. Monte Carlo engine, stoichiometry & factored draws', cou='U1',
+             V=98.0, P=None, R=92.0, E=95.0, B=None,
+             strengths='43/43 V&V pass; sum==1 (5.6e-16); MCSE<=0.12%; 0/190 PRNG rej; 0.12% RQMC',
+             gap='None blocking; software verification layer only'),
+        dict(name='2. 2020 radial PMSM & EESM base material inventory', cou='U1',
+             V=96.0, P=p_base, R=r_base, E=78.0, B=72.0,
+             strengths='0 blocking audit defects; C1-C6 resolved; Leaf (+5.9%), BYD (-8.5%), EESM Cu (-2.7%)',
+             gap='Single-motor vs multi-motor blending in Zenodo (+20-24% on Bolt/Model 3); +3.5 kg oil hardware in S6'),
+        dict(name='3. Stoichiometric NdFeB & GBD magnet element chemistry', cou='U1',
+             V=98.0, P=p_chem, R=76.0, E=72.0, B=70.0,
+             strengths='Physical RE2Fe14B stoichiometry (TRE 30-32%, Co 0.5-3%); matches IEA/JRC 0-3.6% HREE',
+             gap='Zero OEM-disclosed EU fleet SH/UH/EH share; Dy->Tb substitution bracketed in S7'),
+        dict(name='4. Spec-anchored architectures (PMa-SynRM, IM, Axial, Dual-Rotor)', cou='U1',
+             V=95.0, P=p_spec, R=68.0, E=64.0, B=72.0,
+             strengths='Exact anchor_year vintage fidelity (<2.5% on 2016 i3, 2026 YASA & DeepDrive); 0 g REE Pure IM',
+             gap='No destructive teardowns of internal splits for YASA YM360-400 or DeepDrive CD 450'),
+        dict(name='5. 2023-2026 single-motor high-integration Tier-1 e-axles', cou='U1',
+             V=95.0, P=p_t1, R=r_t1, E=46.0, B=62.0,
+             strengths='Benchmarked against RWTH Aachen 2026 (N=115, 1.68->2.43 kW/kg) & 4 Tier-1 units',
+             gap='M5 sits +39-74% above single-motor 3-in-1 axles (multi-motor Zenodo base + fast post-2023 downsizing)'),
+        dict(name='6. 2030-2070 per-vehicle trajectories (U2: Physical Stress Test)', cou='U2',
+             V=96.0, P=p_u2, R=r_u2, E=68.0, B=72.0,
+             strengths='Full 200k factored epistemic bands; 7 structural models M0-M6 & 7 disruptions S1-S7',
+             gap='2035-2070 floors & 800 V Cu factor (53% of Cu variance) remain bounded physical estimates'),
+        dict(name='7. 2035-2070 literal market demand (U3: Unconditional Forecast)', cou='U3',
+             V=96.0, P=p_u3, R=r_u3, E=15.0, B=35.0,
+             strengths='Transparently separates composition physics from fleet adoption',
+             gap='90.1% of 2050 EU fleet Nd variance is fleet architecture mix (must be coupled in StockAndFlow scenarios)'),
+    ]
+
+    if use_pkg:
+        tl = [TrustLayer(name=s['name'], context_of_use=s['cou'],
+                         V=s['V'], P=s['P'], R=s['R'], E=s['E'], B=s['B'],
+                         strengths=s['strengths'], gap=s['gap']) for s in specs]
+        sc = trust_scorecard(tl)
+        rows_out = []
+        for r in sc.results:
+            rows_out.append(dict(
+                layer=r.name, context_of_use=r.context_of_use,
+                V=r.scores['V'], P=r.scores['P'], R=r.scores['R'], E=r.scores['E'], B=r.scores['B'],
+                base_score=r.base_score, bottleneck=r.bottleneck_dimension,
+                cap_applied=r.cap_applied, exact_score=r.score,
+                rounded_score=r.rounded_score, rating=r.rating,
+                profile=r.profile_text, strengths=r.strengths, gap=r.gap,
+                engine='statistical_tests.trust',
+            ))
+        return pd.DataFrame(rows_out)
+    return _eval_layers(specs)
 
 
 def main() -> int:
@@ -1513,7 +1734,7 @@ def main() -> int:
               f'R2 linear={info["r2_lin"]:.4f}  pure power-law={info["r2_pure"]:.4f}  '
               f'offset T^0.75={info["r2_off"]:.4f}')
 
-    print('\n2. Six-model structural comparison (M0-M5) at 400 Nm (2020 & 2050)\n' + '-' * 66)
+    print('\n2. Seven-model structural comparison (M0-M6) at 400 Nm (2020 & 2050)\n' + '-' * 68)
     comp_df = run_model_comparison(params, corrected, m5, m2, m0)
     comp_path = os.path.join(params.output.data_dir, '03_model_comparison.csv')
     comp_df.to_csv(comp_path, index=False)
@@ -1521,7 +1742,7 @@ def main() -> int:
         print(f'  --- Year {yr}, 400 Nm (Permanent-magnet drive) ---')
         sub = comp_df[(comp_df.torque_nm == 400.0) & (comp_df.year == yr)]
         piv = sub.pivot(index='metric', columns='model', values='p50')
-        print(piv[['M0', 'M1', 'M2', 'M3', 'M4', 'M5']].round(4).to_string())
+        print(piv[['M0', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6']].round(4).to_string())
 
     print('\n3. Before-vs-after impact summary (M0 -> M5 at 400 Nm)\n' + '-' * 54)
     bva_df = run_before_vs_after(params, m5, m0)
@@ -1530,11 +1751,11 @@ def main() -> int:
     print(bva_df[['category', 'metric', 'year', 'm0_baseline', 'm5_p50',
                   'm5_p025', 'm5_p975', 'delta_pct']].round(3).to_string(index=False))
 
-    print('\n4. Boundary & disruption sensitivities (S1-S6, 2030, 400 Nm)\n' + '-' * 58)
+    print('\n4. Boundary & disruption sensitivities (S1-S7, 2030, 400 Nm)\n' + '-' * 58)
     dis_df = run_disruption_sensitivities(params, m5)
     dis_path = os.path.join(params.output.data_dir, '03_disruption_sensitivities.csv')
     dis_df.to_csv(dis_path, index=False)
-    print(dis_df[['id', 'nd_kg', 'dy_kg', 'cu_kg', 'lam_kg', 'al_kg', 'mg_kg', 'total_kg']].round(3).to_string(index=False))
+    print(dis_df[['id', 'nd_kg', 'dy_kg', 'tb_kg', 'cu_kg', 'lam_kg', 'al_kg', 'mg_kg', 'total_kg']].round(4).to_string(index=False))
 
     print('\n5. Out-of-sample physical teardown validation (12 real motors)\n' + '-' * 62)
     val_df = run_out_of_sample_validation(params, m5, m2)
@@ -1557,7 +1778,20 @@ def main() -> int:
                   f'{r.chatterjee_xi:>8.3f} {r.borgonovo_w1:>8.3f} '
                   f'{r.r2_hsic:>8.3f} {r.shapley:>8.3f}')
 
-    print('\n7. Generating 3 prototype figures (Standing Rule §5 prototype gate)\n' + '-' * 66)
+    print('\n7. RAWCLIC Trust & Credibility Scale (v1.0) Scorecard\n' + '-' * 54)
+    trust_df = run_trust_scorecard(params, comp_df, val_df, gsa_df)
+    trust_path = os.path.join(params.output.data_dir, '03_trust_scorecard.csv')
+    trust_df.to_csv(trust_path, index=False)
+    for _, r in trust_df.iterrows():
+        print(f'  [{r.context_of_use}] {r.layer:<56} {r.exact_score:5.1f}% ({r.rounded_score:4.0f}%, {r.rating:<13}) {r.profile}')
+    for cou in ('U1', 'U2', 'U3'):
+        sub_c = trust_df[trust_df.context_of_use == cou]
+        if not sub_c.empty:
+            m_sc = float(sub_c['exact_score'].mean())
+            r_sc = float(round(m_sc / 5.0) * 5.0)
+            print(f'  ROLL-UP {cou}: mean={m_sc:.1f}% ({r_sc:.0f}%) across {len(sub_c)} layer(s)')
+
+    print('\n8. Generating 3 prototype figures (Standing Rule §5 prototype gate)\n' + '-' * 66)
     f1 = make_prototype_1_multimodel_validation(
         comp_df, val_df, m5, m2, params,
         os.path.join(params.output.figures_dir, '10_prototype_multimodel_validation.png'))

@@ -3,6 +3,7 @@
 ================
 
 **Copyright notice:** Copyright © 2026 Empa, Matthias Roesslein
+**Licence:** CC BY 4.0, Creative Commons Attribution 4.0 International; the full text is in `LICENSE` at the root of the repository.
 
 Regenerates `params.xlsx` and `documentation/PARAMETER_REFERENCE.md` from the
 values in `src/params_schema.py`, and says what they are.
