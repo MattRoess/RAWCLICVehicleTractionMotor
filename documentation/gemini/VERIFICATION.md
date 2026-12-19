@@ -4,6 +4,23 @@ This log records every verification check (code correctness, conservation, sampl
 
 ---
 
+## 2026-12-19 (Stage 04 Close-Out): Ten `16:9` Option-A Engineering Schematics & Visual Comparison Plates (`04_motor_schematics.py` → `0` `FigureTests v0.13.0` Faults)
+
+**What & How.**
+- Verified axial-flux physical topologies directly against primary factory and teardown video evidence on `youtube.com`: Mercedes-Benz Berlin-Marienfelde YASA production (`jlYMhS1w7qE`, `9:39` — two outer magnetic rotor discs pressed onto one central yokeless stator, `R–S–R`) and Munro Live YASA YM360 teardown (`m507ryWhc6c`, `1:08`, `11:34`, `19:08` — `~4 mm` magnets, `~1.0×` radial magnet mass, `~30 kg` steel reduction), paired with the complementary dual-stator / single-rotor (`S–R–S`) topology (two stationary outer coil stators sandwiching one thin central magnet rotor disc).
+- Generated and individually audited `8` flux-free 3D mechanical cutaways (`figures/schematics/raw/*.jpg`, gitignored via `.gitignore`) checking BEV footless housings, smooth rotor barrels, sealed rear EESM exciter brushes/slip rings, explicit AWD parallel-shaft helical gearboxes, intact YASA yokeless stator coils + shaft-mounted dual rotors, dual-stator `S–R–S` coil/magnet/coil layering, and DeepDrive outer-rotor-to-housing running clearance + central planetary gears.
+- Authored standalone Stage `04` generator `04_motor_schematics.py` (`CC BY 4.0`, `11 / 11` Python files compliant), rendering `10` high-resolution `16:9` (`4'800 × 2'700 px`, `300 dpi`) plates into `figures/schematics/`: `8` split Option-A plates (`01`–`07`, including both `06a` YASA `R–S–R` and `06b` Dual-Stator `S–R–S`, pairing clean 3D hardware with exact $\nabla \cdot \mathbf{B} = 0$ electromagnetic cross-sections / two-state drivetrain operation) plus `2` visual comparison plates (`08` `2 × 4` gallery, `09` `8`-row advantages & trade-offs matrix).
+- Ran built-in `FigureTests v0.13.0` (`all 37 rules`, real `Luciole` font, `tight=False`) and visually inspected all `10` saved PNGs pixel-by-pixel (plus full-resolution left-panel zooms on `01`, `04`, `06b`, `07`). Caught and fixed `3` subtle polish/physics items before final re-run: Plate `05` cyan color-key label (`Active drive power`), Plate `06b` ball-bearing callout dot (`0.452, 0.402`), and Plate `07` radial flux-arrow parity (`N → S` across both air gaps) + inner-magnet dot (`0.506, 0.354`).
+
+**Verified Results.**
+- **`04_motor_schematics.py` final production run (`1m 35s`, exit code `0`):**
+  - Plates `01`, `02`, `03`, `04`, `05`, `06a`, `06b`, `07`, `08`, `09`: **`0` faults each (`TOTAL FIGURETESTS v0.13.0 FAULTS ACROSS ALL 10 PLATES: 0`)**.
+  - **Repository figure total: `22 / 22` PNGs (`12` analytical `01`–`12` + `10` engineering schematics `01`–`09`) PASS `FigureTests v0.13.0` with `0` faults and pixel-level visual QA.**
+- **Physics & mechanical QA across all `8` cross-sections:** Verified $\nabla \cdot \mathbf{B} = 0$ closed loops, `N → S` air-gap flux directions (`01`, `02`, `06a`, `06b`, `07`), Faraday/Lorentz slip induction signs (`03`: CCW field → `⊗` under `N`, `⊙` under `S` → CCW rotor torque), Ampere right-hand rule coil polarities (`04`, `06a`, `06b`), and exact rotating-vs.-stationary clearances (`07`).
+- **Unmodified boundaries:** `data/raw/`, `../RAWCLICMaterials/`, `RAWCLICVehicleElectronics`, `RAWCLICVehicleBattery`, `RAWCLICVehicleComposition`, `RAWCLICStockAndFlow`, and `requirements.txt` remain completely untouched.
+
+---
+
 ## 2026-12-19 (Finalized): Complete Core Figure Suite (`01`–`09` → `0` `FigureTests v0.13.0` Faults), `10/10` `CC BY 4.0` Headers, and Publication Appendix Chapter
 
 **What & How.**

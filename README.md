@@ -22,7 +22,7 @@ multi-model review and Trust Scorecard, and
 
 ## Running it
 
-Four stages, in order. No arguments, and not by oversight: **every setting is in
+Five stages, in order. No arguments, and not by oversight: **every setting is in
 `src/params_schema.py`**, so a switch that only exists on a command line is a
 switch the person running this never sees.
 
@@ -31,6 +31,7 @@ switch the person running this never sees.
 ./.venv/bin/python 01_composition.py
 ./.venv/bin/python 02_verify_statistics.py
 ./.venv/bin/python 03_model_comparison_and_sensitivity.py
+./.venv/bin/python 04_motor_schematics.py
 ```
 
 `00_parameters.py` validates the settings (`55` parameters across `7` orthogonal
@@ -60,6 +61,15 @@ including Terbium-rich GBD `S7`), unified `6`-metric GSA with exact Shapley
 decomposition, the deterministic `TRUST_QUALIFICATION_SCALE.md v1.0` scorecard,
 and the `3` `FigureTests v0.13.0` (`0`-fault) analytical prototype figures
 (`10`--`12`).
+
+`04_motor_schematics.py` composes `10` high-resolution `16:9`
+(`4'800 × 2'700 px`, `300 dpi`, `Luciole`, `0` `FigureTests v0.13.0` faults)
+engineering schematics and visual comparison plates into `figures/schematics/`:
+`8` split operating-principle plates (`01`--`07`, including both double-sided
+axial-flux topologies: dual-rotor/single-stator YASA `06a` and
+dual-stator/single-rotor `06b`) pairing verified 3D mechanical cutaways with
+exact electromagnetic cross-sections, plus `2` visual comparison plates (`08`
+architecture gallery and `09` advantages/trade-offs matrix).
 
 ### What it writes, into `data/`
 
@@ -99,9 +109,12 @@ Into `data/composition/`, for this project's own use:
 | `03_structural_gsa.csv` | unified `6`-metric GSA & exact Shapley decomposition (`2050`) |
 | `03_trust_scorecard.csv` | deterministic `TRUST_QUALIFICATION_SCALE.md v1.0` layer scorecard |
 
-Plus **twelve** figures in `figures/` (`01_material_efficiency.png` through
-`09_magnet_grade_scenarios.png` from Stage `01`, and `10_prototype_multimodel_validation.png`
-through `12_prototype_before_after_epistemic.png` from Stage `03`).
+Plus **twelve** analytical figures in `figures/` (`01_material_efficiency.png`
+through `09_magnet_grade_scenarios.png` from Stage `01`, and
+`10_prototype_multimodel_validation.png` through
+`12_prototype_before_after_epistemic.png` from Stage `03`), and **ten** `16:9`
+engineering schematics and visual comparison plates in `figures/schematics/`
+(`01`--`09`, incl. `06a` and `06b`, from Stage `04`).
 
 `RAWCLICStockAndFlow` is pointed at `data/consolidated/` through
 `params.materials.traction_composition_dir` and reads the workbook where it
@@ -166,7 +179,7 @@ there.
 ## Data is not in the repository
 
 Same rule as the sibling projects: `.gitignore` excludes every `.xlsx`, `.csv`,
-`.pkl`, `.npy` and `.png`. A fresh clone gets the CODE ONLY and cannot run
+`.pkl`, `.npy`, `.png` and `.jpg`. A fresh clone gets the CODE ONLY and cannot run
 until the source documents are supplied separately -- iCloud, shared drive,
 however they are distributed -- and the deliverable is handed to the
 stock-and-flow model directly, not through GitHub.

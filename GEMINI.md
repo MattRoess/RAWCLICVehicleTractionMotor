@@ -15,11 +15,12 @@ Standing rules for every Antigravity / Gemini session in `RAWCLICVehicleTraction
   3. `documentation/gemini/VERIFICATION.md` — verification & validation audit trail.
   4. `documentation/gemini/CRITICAL_REVIEW_AND_SENSITIVITY_REPORT.md` — AI2040-grade multi-model review, GSA, and Level-of-Trust Scorecard.
   5. `documentation/METHODOLOGY.md`, `documentation/SOURCE_AUDIT.md`, `documentation/PARAMETER_REFERENCE.md`, `documentation/gemini/LITERATURE_AND_MODEL_REVIEW.md`, `documentation/gemini/YOUTUBE_TEARDOWN_REPORT.md`.
-- **Pipeline stages (strict numbered `00` → `03` execution, run by pressing Run with no CLI arguments):**
+- **Pipeline stages (strict numbered `00` → `04` execution, run by pressing Run with no CLI arguments):**
   - `00_parameters.py` — parameters only (`src/params_schema.py` → `params.xlsx`, `documentation/PARAMETER_REFERENCE.md`).
   - `01_composition.py` — source loading, audit, corrections (`C1–C6`), 200'000-draw factored epistemic Monte Carlo across 7 orthogonal primary motor categories, stoichiometric time-evolving GBD NdFeB chemistry, StockAndFlow export, and core figures `01`–`09`.
-  - `02_verify_statistics.py` — independent V&V suite (`42+` checks: invariants, PIT + AD/CvM/W1/TOST + BH-FDR, 20-stream `PCG64DXSM` independence, Maritz–Jarrett MCSE & split-half `W1/IQR`, copula stress tests, RQMC Sobol' cross-check, 6-metric GSA).
+  - `02_verify_statistics.py` — independent V&V suite (`43` checks: invariants, anchor-year vintage fidelity, PIT + AD/CvM/W1/TOST + BH-FDR, 20-stream `PCG64DXSM` independence, Maritz–Jarrett MCSE & split-half `W1/IQR`, copula stress tests, RQMC Sobol' cross-check, 6-metric GSA).
   - `03_model_comparison_and_sensitivity.py` — competing structural models (`M0`–`M6`), disruption sensitivities (`S1`–`S7`), out-of-sample physical teardown validation (`2012–2026`), unified 6-metric GSA + exact Shapley variance decomposition, RAWCLIC Trust & Credibility Scorecard (`TRUST_QUALIFICATION_SCALE.md v1.0`), and comparison figures `10`–`12`.
+  - `04_motor_schematics.py` — `10` high-resolution `16:9` (`4'800 × 2'700 px`, `300 dpi`, `Luciole`, `0` `FigureTests v0.13.0` faults) Option-A engineering schematics & visual comparison plates (`figures/schematics/01`–`09`, incl. both double-sided axial-flux topologies `06a` YASA `R–S–R` and `06b` Dual-Stator `S–R–S`).
   - `99_check_environment.py` — interpreter and package smoke test.
 - **`documentation/` separation:** Received sources live in `documentation/TractionMotor/`; assistant documents live in `documentation/gemini/`. Never mix them.
 
